@@ -29,6 +29,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool _isLoading = false;
   bool _isGoogleLoading = false;
+  bool _isTikTokLoading = false;
+
+  bool get _busy => _isLoading || _isGoogleLoading || _isTikTokLoading;
 
   @override
   void dispose() {
@@ -106,6 +109,33 @@ class _LoginScreenState extends State<LoginScreen> {
     } finally {
       if (mounted) {
         setState(() => _isGoogleLoading = false);
+      }
+    }
+  }
+
+  Future<void> _handleTikTokLogin() async {
+    setState(() => _isTikTokLoading = true);
+
+    try {
+      await _authService.loginWithTikTok();
+
+      if (!mounted) return;
+
+      Navigator.pushNamedAndRemoveUntil(context, '/home', (_) => false);
+    } on LoginCancelled {
+      // Cerró el navegador: nada que avisar.
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_readableError(error)),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isTikTokLoading = false);
       }
     }
   }
@@ -261,7 +291,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ],
                       ),
                       child: ElevatedButton(
-                        onPressed: _isLoading ? null : _handleLogin,
+                        onPressed: _busy ? null : _handleLogin,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.transparent,
                           shadowColor: Colors.transparent,
@@ -285,7 +315,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 20),
                     OutlinedButton(
-                      onPressed: _isLoading || _isGoogleLoading
+                      onPressed: _busy
                           ? null
                           : _handleGoogleLogin,
                       style: OutlinedButton.styleFrom(
@@ -322,9 +352,31 @@ class _LoginScreenState extends State<LoginScreen> {
                               ],
                             ),
                     ),
+                    const SizedBox(height: 12),
+                    OutlinedButton(
+                      onPressed: _busy ? null : _handleTikTokLogin,
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        side: BorderSide(color: Colors.white.withValues(alpha: 0.25)),
+                        backgroundColor: Colors.black,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: _isTikTokLoading
+                          ? const CircularProgressIndicator(color: accentCyan)
+                          : const Text(
+                              'Continuar con TikTok',
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: textColor,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                    ),
                     const SizedBox(height: 16),
                     TextButton(
-                      onPressed: _isLoading || _isGoogleLoading
+                      onPressed: _busy
                           ? null
                           : () => Navigator.pushNamed(context, '/register'),
                       child: const Text(

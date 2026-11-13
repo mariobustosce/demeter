@@ -51,7 +51,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final referralPayload = await _profileService.getReferralPayload();
     if (user != null) {
       _nameController.text = user.name;
-      _emailController.text = user.email;
+      _emailController.text = user.hasPlaceholderEmail ? '' : user.email;
     }
     setState(() {
       _user = user;
@@ -62,7 +62,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _updateProfile() async {
     final name = _nameController.text.trim();
-    final email = _emailController.text.trim();
+    var email = _emailController.text.trim();
+    // Sin correo propio todavía: se conserva el de relleno.
+    if (email.isEmpty && (_user?.hasPlaceholderEmail ?? false)) {
+      email = _user!.email;
+    }
 
     if (name.isEmpty || email.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -267,6 +271,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     String label,
     TextEditingController controller, {
     bool isPassword = false,
+    String? hint,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -276,6 +281,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         style: const TextStyle(color: Colors.white),
         decoration: InputDecoration(
           labelText: label,
+          hintText: hint,
+          hintStyle: const TextStyle(color: Color(0xFF94A3B8)),
+          // Con pista, la etiqueta queda arriba para que la pista se vea.
+          floatingLabelBehavior: hint != null ? FloatingLabelBehavior.always : null,
           labelStyle: const TextStyle(color: Color(0xFF4FD0E7)),
           filled: true,
           fillColor: const Color(0xFF0F172A).withValues(alpha: 0.5),
@@ -456,7 +465,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                         const SizedBox(height: 20),
                         _buildTextField("Nombre", _nameController),
-                        _buildTextField("Email", _emailController),
+                        _buildTextField(
+                          "Email",
+                          _emailController,
+                          hint: (_user?.hasPlaceholderEmail ?? false)
+                              ? 'Sin correo (entraste con TikTok)'
+                              : null,
+                        ),
                         SizedBox(
                           width: double.infinity,
                           child: ElevatedButton(

@@ -17,6 +17,10 @@ class User {
     this.createdAt,
   });
 
+  /// Las cuentas de TikTok llevan un correo de relleno (TikTok no lo entrega):
+  /// no se muestra.
+  bool get hasPlaceholderEmail => email.toLowerCase().endsWith('@tiktok.invalid');
+
   factory User.fromJson(Map<String, dynamic> json) {
     return User(
       id: int.tryParse(json['id']?.toString() ?? '0') ?? 0,

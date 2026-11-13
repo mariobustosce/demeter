@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fba;
+import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -11,10 +13,41 @@ import 'api_client.dart';
 import 'coin_balance.dart';
 import 'device_name.dart';
 import 'map_view_service.dart';
+import 'pkce.dart';
 import 'push_service.dart';
 import 'token_store.dart';
 
+/// Abre [url] en el navegador del sistema y devuelve la URL de vuelta con
+/// [callbackUrlScheme]. Los tests la reemplazan.
+typedef WebAuthenticate = Future<String> Function({
+  required String url,
+  required String callbackUrlScheme,
+});
+
+const String kTikTokCallbackScheme = 'windowsdemeter';
+
 class AuthService {
+  AuthService({WebAuthenticate? webAuthenticate})
+      : _webAuthenticate = webAuthenticate ?? defaultWebAuthenticate;
+
+  /// El autenticador que usan las pantallas; los tests de widgets lo cambian.
+  static WebAuthenticate defaultWebAuthenticate = _flutterWebAuth;
+
+  // Efímera: sin las cookies de TikTok del navegador, así se puede entrar
+  // con otra cuenta. En Android requiere Chrome 141 o más; si no, el plugin
+  // usa una Custom Tab normal.
+  static Future<String> _flutterWebAuth({
+    required String url,
+    required String callbackUrlScheme,
+  }) =>
+      FlutterWebAuth2.authenticate(
+        url: url,
+        callbackUrlScheme: callbackUrlScheme,
+        options: const FlutterWebAuth2Options(preferEphemeral: true),
+      );
+
+  final WebAuthenticate _webAuthenticate;
+
   ApiClient get _api => ApiClient.instance;
   final TokenStore _tokens = TokenStore();
 
@@ -154,6 +187,46 @@ class AuthService {
     }
   }
 
+  /// Login con TikTok: el flujo web del servidor en el navegador del sistema,
+  /// con PKCE, y el código del deep link se canjea en `/login/tiktok`.
+  /// Si el usuario cierra el navegador lanza [LoginCancelled].
+  Future<AuthResponse> loginWithTikTok() async {
+    final pkce = Pkce.generate();
+    final url = Uri.parse('$kWebBase/auth/tiktok/app')
+        .replace(queryParameters: {'challenge': pkce.challenge});
+
+    final String result;
+    try {
+      result = await _webAuthenticate(
+        url: url.toString(),
+        callbackUrlScheme: kTikTokCallbackScheme,
+      );
+    } on PlatformException catch (e) {
+      if (e.code == 'CANCELED') throw const LoginCancelled();
+      throw const ApiException('No se pudo abrir el navegador para entrar con TikTok.');
+    }
+
+    final query = Uri.parse(result).queryParameters;
+    final code = query['code'];
+    if (code == null || code.isEmpty) {
+      final message = query['message'];
+      throw ApiException(message != null && message.isNotEmpty
+          ? message
+          : 'No se pudo entrar con TikTok. Inténtalo de nuevo.');
+    }
+
+    final body = await _api.post(
+      '/login/tiktok',
+      auth: false,
+      body: {
+        'code': code,
+        'code_verifier': pkce.verifier,
+        'device_name': await DeviceName.get(),
+      },
+    );
+    return _saveSession(body);
+  }
+
   Future<User?> getMe() async {
     try {
       // Timeout corto: esta llamada bloquea el splash.
@@ -211,6 +284,11 @@ class AuthService {
       debugPrint('Logout: un paso falló (${e.runtimeType}).');
     }
   }
+}
+
+/// El usuario cerró el navegador del login: no es un error para mostrar.
+class LoginCancelled implements Exception {
+  const LoginCancelled();
 }
 
 /// La cuenta tiene 2FA: falta el código. No es un error para mostrar, y el

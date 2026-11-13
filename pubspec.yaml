@@ -64,6 +64,10 @@ dependencies:
   share_plus: ^13.3.1
   flutter_map: ^8.3.2
   latlong2: ^0.10.1
+  # Login con TikTok: el flujo web en Custom Tab / ASWebAuthenticationSession.
+  flutter_web_auth_2: 5.1.0
+  # sha256 del PKCE; misma versión que ya venía transitiva.
+  crypto: 3.0.7
 
 dev_dependencies:
   flutter_test:
