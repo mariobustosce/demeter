@@ -12,6 +12,7 @@ import '../services/billing_service.dart';
 import '../services/push_service.dart';
 import '../widgets/wallpaper_sheet.dart';
 import 'alerts_screen.dart';
+import 'glosario_screen.dart';
 import 'observatorio_tab.dart';
 import 'landscapes_screen.dart';
 import 'consultas_screen.dart';
@@ -210,6 +211,11 @@ class _HomeScreenV2State extends State<HomeScreenV2>
                 context,
                 MaterialPageRoute(builder: (context) => const LandscapesScreen()),
               );
+            } else if (value == 'glossary') {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const GlosarioScreen()),
+              );
             } else if (value == 'logout') {
               await _authService.logout();
               if (context.mounted) {
@@ -239,6 +245,16 @@ class _HomeScreenV2State extends State<HomeScreenV2>
                   Icon(Icons.landscape_outlined, color: accentCyan, size: 20),
                   SizedBox(width: 10),
                   Text("Mis paisajes", style: TextStyle(color: textColor)),
+                ],
+              ),
+            ),
+            const PopupMenuItem(
+              value: 'glossary',
+              child: Row(
+                children: [
+                  Icon(Icons.menu_book_outlined, color: accentCyan, size: 20),
+                  SizedBox(width: 10),
+                  Text("Glosario", style: TextStyle(color: textColor)),
                 ],
               ),
             ),
