@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:demeter/screens/create_astral_chart_screen.dart';
 import 'package:demeter/services/api_client.dart';
 import 'package:demeter/services/astral_chart_service.dart';
+import 'package:demeter/services/place_search.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,6 +50,19 @@ void main() {
         ),
       );
 
+  // Nominatim al apretar buscar; Photon (autocompletar) sin resultados.
+  PlaceSearchService nominatim() => PlaceSearchService(
+        httpClient: MockClient((req) async => http.Response(
+              jsonEncode(req.url.host == 'photon.komoot.io'
+                  ? {'features': []}
+                  : [
+                      {'name': 'Valparaíso', 'display_name': 'Valparaíso, Chile', 'lat': '-33.0472', 'lon': '-71.6127'},
+                    ]),
+              200,
+              headers: _json,
+            )),
+      );
+
   Future<void> frames(WidgetTester tester) async {
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 100));
@@ -63,7 +77,9 @@ void main() {
           builder: (context) => TextButton(
             onPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => CreateAstralChartScreen(service: service())),
+              MaterialPageRoute(
+                builder: (_) => CreateAstralChartScreen(service: service(), placeSearch: nominatim()),
+              ),
             ),
             child: const Text('abrir'),
           ),
@@ -74,25 +90,39 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  TextEditingController campo(WidgetTester tester, String hint) =>
-      tester.widget<TextField>(find.widgetWithText(TextField, hint)).controller!;
-
-  // Fecha y hora son de solo lectura (abren selectores): se rellenan directo.
-  Future<void> rellenar(WidgetTester tester) async {
-    await tester.enterText(
-        find.widgetWithText(TextField, 'Ej: Mi Carta Natal, Carta del Alma Gemela, etc.'), 'Mía');
-    campo(tester, 'yyyy-mm-dd').text = '2021-04-07';
-    campo(tester, 'HH:mm').text = '12:33';
-    await tester.enterText(find.widgetWithText(TextField, '-33.4489'), '-33.4489');
-    await tester.enterText(find.widgetWithText(TextField, '-70.6693'), '-70.6693');
+  Future<void> tocar(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.tap(finder);
     await frames(tester);
   }
 
-  Future<void> guardar(WidgetTester tester) async {
-    final boton = find.text('Crear firmamento');
-    await tester.ensureVisible(boton);
-    await tester.tap(boton);
+  /// La fecha y la hora que proponen los selectores: hace 20 años, a las 12:00.
+  String fechaPropuesta() {
+    final now = DateTime.now();
+    final d = DateTime(now.year - 20, now.month, now.day);
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${d.year}-${two(d.month)}-${two(d.day)}';
+  }
+
+  Future<void> elegirMomento(WidgetTester tester) async {
+    await tocar(tester, find.byKey(const ValueKey('firmamento-momento')));
+    await tester.tap(find.text('OK')); // la fecha propuesta
     await frames(tester);
+    await tester.tap(find.text('OK')); // las 12:00
+    await frames(tester);
+  }
+
+  Future<void> rellenar(WidgetTester tester) async {
+    await tester.enterText(find.widgetWithText(TextField, 'Ej.: Mi carta natal'), 'Mía');
+    await tocar(tester, find.text('Coordenadas'));
+    await tester.enterText(find.widgetWithText(TextField, 'Latitud'), '-33.4489');
+    await tester.enterText(find.widgetWithText(TextField, 'Longitud'), '-70.6693');
+    await tocar(tester, find.text('Usar estas coordenadas'));
+    await elegirMomento(tester);
+  }
+
+  Future<void> guardar(WidgetTester tester) async {
+    await tocar(tester, find.text('Crear firmamento'));
   }
 
   Map<String, dynamic> altaEnviada() {
@@ -105,29 +135,56 @@ void main() {
     await abrir(tester);
     await rellenar(tester);
 
+    // Mismo redondeo que «Explorar otro lugar»: dos decimales.
+    expect(find.text('-33.45 · -70.67'), findsOneWidget);
     final zona = requests.lastWhere((r) => r.url.path.endsWith('/user/zona'));
     expect(zona.url.queryParameters, {
-      'lat': '-33.4489',
-      'lon': '-70.6693',
-      'fecha': '2021-04-07',
-      'hora': '12:33',
+      'lat': '-33.4500',
+      'lon': '-70.6700',
+      'fecha': fechaPropuesta(),
+      'hora': '12:00',
     });
     expect(find.text('America/Santiago · ese día regía UTC−04:00'), findsOneWidget);
 
     await guardar(tester);
     final body = altaEnviada();
     expect(body.containsKey('timezone'), isFalse);
-    expect(body['birth_lat'], -33.4489);
+    expect(body['birth_lat'], -33.45);
+    expect(body['birth_date'], fechaPropuesta());
+    expect(body['birth_time'], '12:00');
     expect(find.text('Firmamento creado.'), findsOneWidget);
+  });
+
+  testWidgets('el lugar se busca por nombre, como en «Explorar»', (tester) async {
+    await abrir(tester);
+
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Ciudad donde naciste, ej.: Valparaíso'), 'Valparaíso');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await frames(tester);
+    await tocar(tester, find.text('Valparaíso, Chile'));
+
+    expect(find.text('-33.05 · -71.61'), findsOneWidget);
+    final zona = requests.lastWhere((r) => r.url.path.endsWith('/user/zona'));
+    expect(zona.url.queryParameters['lat'], '-33.0500');
+    expect(find.text('America/Santiago · hoy rige UTC−04:00'), findsOneWidget);
+  });
+
+  testWidgets('sin lugar o sin fecha no envía el alta', (tester) async {
+    await abrir(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'Ej.: Mi carta natal'), 'Mía');
+
+    await guardar(tester);
+
+    expect(requests.where((r) => r.method == 'POST'), isEmpty);
+    expect(find.text('Completa el nombre, el lugar y la fecha y hora de nacimiento.'), findsOneWidget);
   });
 
   testWidgets('un cambio manual manda el nombre IANA elegido', (tester) async {
     await abrir(tester);
     await rellenar(tester);
 
-    final cambiar = find.text('Cambiar zona');
-    await tester.ensureVisible(cambiar);
-    await tester.tap(cambiar);
+    await tocar(tester, find.text('Cambiar zona'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Buscar, p. ej. Madrid'), 'madrid');
     await tester.pump();
@@ -144,13 +201,11 @@ void main() {
     await abrir(tester);
     await rellenar(tester);
 
-    await tester.ensureVisible(find.text('Cambiar zona'));
-    await tester.tap(find.text('Cambiar zona'));
+    await tocar(tester, find.text('Cambiar zona'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('UTC'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Usar la del lugar'));
-    await tester.pump();
+    await tocar(tester, find.text('Usar la del lugar'));
 
     await guardar(tester);
     expect(altaEnviada().containsKey('timezone'), isFalse);

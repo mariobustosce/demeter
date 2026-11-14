@@ -1,38 +1,24 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_typeahead/flutter_typeahead.dart';
-import 'package:http/http.dart' as http;
 
-import '../config/app_config.dart';
 import '../config/zonas_iana.dart';
 import '../models/carta.dart';
 import '../models/firmamento.dart';
 import '../services/api_client.dart';
 import '../services/astral_chart_service.dart';
+import '../services/place_search.dart';
+import '../widgets/place_picker.dart';
 import 'firmamento_detail_screen.dart';
 
-const backgroundColor = Color(0xFF0A0A0F);
-const accentCyan = Color(0xFF4FD0E7);
-const accentPurple = Color(0xFF8B5CF6);
-const cardBackground = Color(0xEF0F172A);
-const textColor = Color(0xFFF7FAFC);
-const secondaryTextColor = Color(0xFF94A3B8);
-
-class LocationSuggestion {
-  final String display;
-  final double lat;
-  final double lon;
-
-  LocationSuggestion({required this.display, required this.lat, required this.lon});
-}
-
+/// El alta de un firmamento (carta astral), con el mismo buscador de lugar y
+/// el mismo mini mapa que «Explorar otro lugar».
 class CreateAstralChartScreen extends StatefulWidget {
-  const CreateAstralChartScreen({super.key, this.service});
+  const CreateAstralChartScreen({super.key, this.service, this.placeSearch});
 
   /// Para los tests; por defecto, el de [ApiClient.instance].
   final AstralChartService? service;
+  final PlaceSearchService? placeSearch;
 
   @override
   State<CreateAstralChartScreen> createState() =>
@@ -41,15 +27,14 @@ class CreateAstralChartScreen extends StatefulWidget {
 
 class _CreateAstralChartScreenState extends State<CreateAstralChartScreen> {
   final _titleController = TextEditingController();
-  final _dateController = TextEditingController();
-  final _timeController = TextEditingController();
-  final _searchController = TextEditingController();
-  final _latController = TextEditingController();
-  final _lonController = TextEditingController();
 
   late final AstralChartService _chartService =
       widget.service ?? AstralChartService();
-  bool _useManualLocation = true;
+  late final PlaceSearchService _placeSearch =
+      widget.placeSearch ?? PlaceSearchService();
+
+  PlaceResult? _place;
+  DateTime? _birth; // fecha y hora, en la hora del lugar
   bool _isLoading = false;
 
   // Zona del lugar de nacimiento: la sugiere el servidor. Solo si el usuario
@@ -65,26 +50,54 @@ class _CreateAstralChartScreenState extends State<CreateAstralChartScreen> {
   void dispose() {
     _zonaTimer?.cancel();
     _titleController.dispose();
-    _dateController.dispose();
-    _timeController.dispose();
-    _searchController.dispose();
-    _latController.dispose();
-    _lonController.dispose();
     super.dispose();
   }
 
-  ({double lat, double lon})? get _punto {
-    final lat = double.tryParse(_latController.text.trim());
-    final lon = double.tryParse(_lonController.text.trim());
-    if (lat == null || lon == null) return null;
-    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
-    return (lat: lat, lon: lon);
+  static String _two(int n) => n.toString().padLeft(2, '0');
+
+  /// `yyyy-mm-dd` y `HH:mm`, como los pide la API.
+  String get _fecha {
+    final b = _birth;
+    return b == null ? '' : '${b.year}-${_two(b.month)}-${_two(b.day)}';
+  }
+
+  String get _hora {
+    final b = _birth;
+    return b == null ? '' : '${_two(b.hour)}:${_two(b.minute)}';
+  }
+
+  void _choosePlace(PlaceResult? place) {
+    setState(() => _place = place);
+    _programarZona();
+  }
+
+  /// La fecha y después la hora de nacimiento.
+  Future<void> _pickBirth() async {
+    FocusScope.of(context).unfocus();
+    final now = DateTime.now();
+    final base = _birth ?? DateTime(now.year - 20, now.month, now.day, 12);
+    final day = await showDatePicker(
+      context: context,
+      initialDate: base,
+      firstDate: DateTime(1900),
+      lastDate: now,
+      helpText: 'Fecha de nacimiento',
+    );
+    if (day == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(base),
+      helpText: 'Hora de nacimiento',
+    );
+    if (time == null || !mounted) return;
+    setState(() => _birth = DateTime(day.year, day.month, day.day, time.hour, time.minute));
+    _programarZona();
   }
 
   /// Pide la zona del lugar al fijar el lugar o cambiar la fecha o la hora.
   void _programarZona() {
     _zonaTimer?.cancel();
-    if (_punto == null) {
+    if (_place == null) {
       _zonaPedido++;
       setState(() {
         _zonaLugar = null;
@@ -98,15 +111,15 @@ class _CreateAstralChartScreenState extends State<CreateAstralChartScreen> {
   }
 
   Future<void> _pedirZona() async {
-    final punto = _punto;
-    if (punto == null) return;
+    final place = _place;
+    if (place == null) return;
     final pedido = ++_zonaPedido;
     try {
       final zona = await _chartService.zona(
-        lat: punto.lat,
-        lon: punto.lon,
-        fecha: _dateController.text,
-        hora: _timeController.text,
+        lat: place.location.lat,
+        lon: place.location.lon,
+        fecha: _fecha,
+        hora: _hora,
       );
       // Una respuesta vieja no pisa a la última.
       if (!mounted || pedido != _zonaPedido) return;
@@ -132,9 +145,9 @@ class _CreateAstralChartScreenState extends State<CreateAstralChartScreen> {
     final elegida = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: cardBackground,
+      backgroundColor: PickerColors.sheet,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => _ZonaPicker(actual: _zonaManual ?? _zonaLugar?.timezone),
     );
@@ -145,82 +158,30 @@ class _CreateAstralChartScreenState extends State<CreateAstralChartScreen> {
     });
   }
 
-  Future<List<LocationSuggestion>> _searchLocations(String query) async {
-    if (query.length < 3) return []; // Minimum 3 characters to search
-
-    // Uri.https codifica la búsqueda; la política de Nominatim pide un
-    // User-Agent que identifique la app.
-    final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
-      'format': 'json',
-      'q': query,
-      'limit': '5',
-    });
-    try {
-      final response = await http.get(
-        uri,
-        headers: {
-          'User-Agent': kNominatimUserAgent,
-          'Accept': 'application/json',
-        },
-      ).timeout(kRequestTimeout);
-      if (response.statusCode != 200) {
-        debugPrint('Nominatim → ${response.statusCode}');
-        return [];
-      }
-      final data = json.decode(response.body) as List;
-      return data.map((item) => LocationSuggestion(
-        display: item['display_name'] ?? 'Unknown',
-        lat: double.tryParse(item['lat'] ?? '0') ?? 0.0,
-        lon: double.tryParse(item['lon'] ?? '0') ?? 0.0,
-      )).toList();
-    } catch (e) {
-      // Sin la búsqueda ni la URL: pueden decir dónde nació alguien.
-      debugPrint('Nominatim falló (${e.runtimeType}).');
-      return [];
-    }
-  }
-
-  void _submit() async {
-    if (_titleController.text.isEmpty ||
-        _dateController.text.isEmpty ||
-        _timeController.text.isEmpty ||
-        _latController.text.isEmpty ||
-        _lonController.text.isEmpty) {
+  Future<void> _submit() async {
+    final place = _place;
+    final title = _titleController.text.trim();
+    if (title.isEmpty || place == null || _birth == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Por favor completa todos los campos')),
+        const SnackBar(content: Text('Completa el nombre, el lugar y la fecha y hora de nacimiento.')),
       );
       return;
     }
 
-    setState(() {
-      _isLoading = true;
-    });
-
-    final double? lat = double.tryParse(_latController.text);
-    final double? lon = double.tryParse(_lonController.text);
-
-    if (lat == null || lon == null) {
-      setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Latitud o longitud inválida')),
-      );
-      return;
-    }
+    setState(() => _isLoading = true);
 
     final response = await _chartService.createChart(
-      title: _titleController.text,
-      birthDate: _dateController.text, // Asegúrate de que el formato sea yyyy-mm-dd
-      birthTime: _timeController.text, // Asegúrate de que el formato sea HH:mm
-      birthLat: lat,
-      birthLon: lon,
+      title: title,
+      birthDate: _fecha,
+      birthTime: _hora,
+      birthLat: place.location.lat,
+      birthLon: place.location.lon,
       // Sin cambio manual va sin zona: el servidor usa la del lugar.
       timezone: _zonaManual,
     );
 
     if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-    });
+    setState(() => _isLoading = false);
 
     if (response['success']) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -260,513 +221,102 @@ class _CreateAstralChartScreenState extends State<CreateAstralChartScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final place = _place;
     return Scaffold(
-      backgroundColor: backgroundColor,
+      backgroundColor: PickerColors.sheet,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: textColor),
+          tooltip: 'Volver',
+          icon: const Icon(Icons.arrow_back_rounded, color: PickerColors.text),
           onPressed: () => Navigator.pop(context),
         ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 10.0),
-        child: Column(
-          children: [
-            // Header
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: const [
-                Text('🌟', style: TextStyle(fontSize: 28)),
-                SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    'Nuevo firmamento',
-                    style: TextStyle(
-                      color: accentCyan,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 22,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Tu carta astral: la foto de los astros del cielo en el momento y lugar de tu nacimiento',
-              style: TextStyle(color: secondaryTextColor, fontSize: 13),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 32),
-
-            // Form Content
-            _buildFormSection(),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFormSection() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: cardBackground,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildLabel('✨', 'Título del firmamento'),
-          _buildTextField(
-            controller: _titleController,
-            hintText: 'Ej: Mi Carta Natal, Carta del Alma Gemela, etc.',
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'Dale un nombre personal a tu firmamento',
-            style: TextStyle(color: secondaryTextColor, fontSize: 12),
-          ),
-          const SizedBox(height: 24),
-
-          // Date & Time
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildLabel('📅', 'Fecha de Nacimiento'),
-                    _buildTextField(
-                      controller: _dateController,
-                      hintText: 'yyyy-mm-dd',
-                      suffixIcon: Icons.calendar_today,
-                      readOnly: true,
-                      backgroundColor: const Color(0xFF17212F),
-                      onTap: () async {
-                        final date = await showDatePicker(
-                          context: context,
-                          initialDate: DateTime.now().subtract(const Duration(days: 365 * 20)), // 20 años atrás
-                          firstDate: DateTime(1900),
-                          lastDate: DateTime.now(),
-                          builder: (context, child) {
-                            return Theme(
-                              data: Theme.of(context).copyWith(
-                                colorScheme: const ColorScheme.dark(
-                                  primary: accentCyan,
-                                  onPrimary: Color.fromARGB(255, 97, 35, 112),
-                                  surface: Color.fromARGB(237, 95, 131, 185),
-                                  onSurface: textColor,
-                                ),
-                              ),
-                              child: child!,
-                            );
-                          },
-                        );
-                        if (date != null) {
-                          // Format: YYYY-MM-DD
-                          final month = date.month.toString().padLeft(2, '0');
-                          final day = date.day.toString().padLeft(2, '0');
-                          _dateController.text = "${date.year}-$month-$day";
-                          _programarZona();
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildLabel('⏰', 'Hora de Nacimiento'),
-                    _buildTextField(
-                      controller: _timeController,
-                      hintText: 'HH:mm',
-                      suffixIcon: Icons.access_time,
-                      readOnly: true,
-                      backgroundColor: const Color(0xFF17212F),
-                      onTap: () async {
-                        final time = await showTimePicker(
-                          context: context,
-                          initialTime: const TimeOfDay(hour: 12, minute: 0),
-                          builder: (context, child) {
-                            return Theme(
-                              data: Theme.of(context).copyWith(
-                                colorScheme: const ColorScheme.dark(
-                                  primary: accentCyan,
-                                  onPrimary: Colors.black,
-                                  surface: cardBackground,
-                                  onSurface: textColor,
-                                ),
-                              ),
-                              child: child!,
-                            );
-                          },
-                        );
-                        if (time != null) {
-                          // Format: HH:mm
-                          final hour = time.hour.toString().padLeft(2, '0');
-                          final minute = time.minute.toString().padLeft(2, '0');
-                          _timeController.text = "$hour:$minute";
-                          _programarZona();
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-
-          // Location Toggle
-          Container(
-            decoration: BoxDecoration(
-              color: Colors.black26,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () => setState(() => _useManualLocation = true),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      decoration: BoxDecoration(
-                        color: _useManualLocation
-                            ? accentCyan.withValues(alpha: 0.2)
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Center(
-                        child: Text(
-                          'Ingreso Manual',
-                          style: TextStyle(
-                            color: _useManualLocation
-                                ? accentCyan
-                                : secondaryTextColor,
-                            fontWeight: _useManualLocation
-                                ? FontWeight.bold
-                                : FontWeight.normal,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () => setState(() => _useManualLocation = false),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      decoration: BoxDecoration(
-                        color: !_useManualLocation
-                            ? accentCyan.withValues(alpha: 0.2)
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Center(
-                        child: Text(
-                          'Mapa Interactivo',
-                          style: TextStyle(
-                            color: !_useManualLocation
-                                ? accentCyan
-                                : secondaryTextColor,
-                            fontWeight: !_useManualLocation
-                                ? FontWeight.bold
-                                : FontWeight.normal,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          // Conditional Location Inputs
-          if (_useManualLocation) ...[
-            _buildLabel('📍', 'Ciudad o Dirección'),
-            Container(
-              decoration: BoxDecoration(
-                color: const Color(0xFF0F172A),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-              ),
-              child: TypeAheadField<LocationSuggestion>(
-                controller: _searchController,
-                builder: (context, controller, focusNode) => TextField(
-                  controller: controller,
-                  focusNode: focusNode,
-                  style: const TextStyle(color: textColor, fontSize: 14),
-                  decoration: InputDecoration(
-                    hintText: 'Ej. Madrid, España...',
-                    hintStyle: const TextStyle(color: secondaryTextColor, fontSize: 14),
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                  ),
-                ),
-                suggestionsCallback: _searchLocations,
-                // Nominatim admite como máximo una búsqueda por segundo.
-                debounceDuration: const Duration(seconds: 1),
-                itemBuilder: (context, suggestion) => Container(
-                  color: cardBackground,
-                  child: ListTile(
-                    title: Text(
-                      suggestion.display,
-                      style: const TextStyle(color: textColor, fontSize: 14),
-                    ),
-                  ),
-                ),
-                onSelected: (suggestion) {
-                  _searchController.text = suggestion.display;
-                  _latController.text = suggestion.lat.toStringAsFixed(4);
-                  _lonController.text = suggestion.lon.toStringAsFixed(4);
-                  _programarZona();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Coordenadas: ${suggestion.lat}, ${suggestion.lon}'),
-                      backgroundColor: Colors.green.shade700,
-                    ),
-                  );
-                },
-                decorationBuilder: (context, child) => Container(
-                  decoration: BoxDecoration(
-                    color: cardBackground,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-                  ),
-                  child: child,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Escribe la dirección y selecciona una sugerencia para rellenar automáticamente las coordenadas',
-              style: TextStyle(color: secondaryTextColor, fontSize: 12),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildLabel('🌍', 'Latitud'),
-                      _buildTextField(
-                        controller: _latController,
-                        hintText: '-33.4489',
-                        onChanged: (_) => _programarZona(),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildLabel('🌍', 'Longitud'),
-                      _buildTextField(
-                        controller: _lonController,
-                        hintText: '-70.6693',
-                        onChanged: (_) => _programarZona(),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ] else ...[
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.3),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
-              ),
+      body: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text('🗺️', style: TextStyle(fontSize: 18)),
-                      SizedBox(width: 8),
-                      Text(
-                        'Seleccionar Ubicación con el Mapa',
-                        style: TextStyle(
-                          color: accentCyan,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ],
+                  const PickerHeader(
+                    icon: Icons.auto_awesome_rounded,
+                    title: 'Nuevo firmamento',
+                    subtitle: 'Tu carta astral: el cielo del momento y el lugar en que naciste.',
                   ),
-                  const SizedBox(height: 16),
-                  OutlinedButton(
-                    onPressed: () {},
-                    style: OutlinedButton.styleFrom(
-                      side: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
-                      backgroundColor: Colors.transparent,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 24, vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    child: const Text(
-                      'Abrir Mapa interactivo',
-                      style: TextStyle(
-                          color: accentCyan, fontWeight: FontWeight.w500),
+                  const SizedBox(height: 22),
+                  const _Section('Nombre'),
+                  TextField(
+                    controller: _titleController,
+                    textCapitalization: TextCapitalization.sentences,
+                    textInputAction: TextInputAction.next,
+                    style: const TextStyle(color: PickerColors.text),
+                    decoration: pickerDecoration(
+                      hint: 'Ej.: Mi carta natal',
+                      prefix: Icons.badge_outlined,
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 22),
+                  const _Section('Lugar de nacimiento'),
+                  PlacePicker(
+                    search: _placeSearch,
+                    chosen: place,
+                    onChosen: _choosePlace,
+                    searchHint: 'Ciudad donde naciste, ej.: Valparaíso',
+                  ),
+                  if (place != null) ...[
+                    const SizedBox(height: 12),
+                    _ChosenPlace(place: place),
+                  ],
+                  const SizedBox(height: 22),
+                  const _Section('Fecha y hora de nacimiento'),
+                  MomentTile(
+                    key: const ValueKey('firmamento-momento'),
+                    moment: _birth,
+                    placeholder: 'Elige la fecha y la hora',
+                    onTap: _pickBirth,
+                  ),
+                  const SizedBox(height: 6),
                   const Text(
-                    'Usa el mapa para encontrar tus coordenadas exactas de forma visual.',
-                    style: TextStyle(color: secondaryTextColor, fontSize: 12),
-                    textAlign: TextAlign.center,
+                    'La hora del lugar en que naciste, como figura en tu partida de nacimiento.',
+                    style: TextStyle(color: PickerColors.secondary, fontSize: 12),
+                  ),
+                  const SizedBox(height: 22),
+                  const _Section('Zona horaria'),
+                  _buildZona(),
+                  const SizedBox(height: 28),
+                  SizedBox(
+                    height: 50,
+                    child: FilledButton.icon(
+                      onPressed: _isLoading ? null : _submit,
+                      icon: _isLoading
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: PickerColors.sheet),
+                            )
+                          : const Icon(Icons.auto_awesome_rounded, size: 18),
+                      label: const Text(
+                        'Crear firmamento',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                      ),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: PickerColors.cyan,
+                        foregroundColor: PickerColors.sheet,
+                        disabledBackgroundColor: PickerColors.cyan.withValues(alpha: 0.6),
+                        disabledForegroundColor: PickerColors.sheet,
+                        shape: const StadiumBorder(),
+                      ),
+                    ),
                   ),
                 ],
               ),
             ),
-          ],
-          
-          const SizedBox(height: 24),
-
-          // Zona horaria: la del lugar, nunca la del teléfono ni «UTC».
-          _buildLabel('🕒', 'Zona horaria'),
-          _buildZona(),
-          const SizedBox(height: 32),
-
-          // Generate Button
-          Center(
-            child: _isLoading
-                ? const CircularProgressIndicator(color: accentCyan)
-                : Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(8),
-                      gradient: const LinearGradient(
-                        colors: [accentCyan, accentPurple],
-                        begin: Alignment.centerLeft,
-                        end: Alignment.centerRight,
-                      ),
-                    ),
-                    child: ElevatedButton.icon(
-                      onPressed: _submit,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.transparent,
-                        shadowColor: Colors.transparent,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 32, vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      icon: const Text('✨', style: TextStyle(fontSize: 18)),
-                      label: const Text(
-                        'Crear firmamento',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                        ),
-                      ),
-                    ),
-                  ),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLabel(String emoji, String text) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8.0),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(emoji, style: const TextStyle(fontSize: 14)),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              text,
-              style: const TextStyle(
-                color: accentCyan,
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTextField({
-    required TextEditingController controller,
-    required String hintText,
-    IconData? suffixIcon,
-    bool readOnly = false,
-    VoidCallback? onTap,
-    VoidCallback? onSuffixTap,
-    TextInputAction? textInputAction,
-    ValueChanged<String>? onSubmitted,
-    ValueChanged<String>? onChanged,
-    bool isLoading = false,
-    Color backgroundColor = const Color(0xFF0F172A),
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-      ),
-      child: TextField(
-        controller: controller,
-        readOnly: readOnly,
-        onTap: onTap,
-        onChanged: onChanged,
-        textInputAction: textInputAction,
-        onSubmitted: onSubmitted,
-        style: const TextStyle(color: textColor, fontSize: 14),
-        decoration: InputDecoration(
-          hintText: hintText,
-          hintStyle: const TextStyle(color: secondaryTextColor, fontSize: 14),
-          border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          suffixIcon: isLoading
-              ? const Padding(
-                  padding: EdgeInsets.only(right: 12.0),
-                  child: SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(accentCyan),
-                    ),
-                  ),
-                )
-              : suffixIcon != null
-                  ? onSuffixTap != null
-                      ? IconButton(
-                          onPressed: onSuffixTap,
-                          icon: Icon(suffixIcon, color: secondaryTextColor, size: 20),
-                        )
-                      : Icon(suffixIcon, color: secondaryTextColor, size: 20)
-                  : null,
         ),
       ),
     );
@@ -774,8 +324,8 @@ class _CreateAstralChartScreenState extends State<CreateAstralChartScreen> {
 
   /// La zona del lugar bajo el formulario, con «Cambiar zona» discreto.
   Widget _buildZona() {
-    const estilo = TextStyle(color: textColor, fontSize: 13, height: 1.35);
-    const tenue = TextStyle(color: secondaryTextColor, fontSize: 12, height: 1.35);
+    const estilo = TextStyle(color: PickerColors.text, fontSize: 13, height: 1.35);
+    const tenue = TextStyle(color: PickerColors.secondary, fontSize: 12, height: 1.35);
 
     final Widget linea;
     if (_zonaManual != null) {
@@ -786,7 +336,7 @@ class _CreateAstralChartScreenState extends State<CreateAstralChartScreen> {
           SizedBox(
             width: 14,
             height: 14,
-            child: CircularProgressIndicator(strokeWidth: 2, color: accentCyan),
+            child: CircularProgressIndicator(strokeWidth: 2, color: PickerColors.cyan),
           ),
           SizedBox(width: 8),
           Flexible(child: Text('Buscando la zona del lugar…', style: tenue)),
@@ -794,7 +344,7 @@ class _CreateAstralChartScreenState extends State<CreateAstralChartScreen> {
       );
     } else if (_zonaLugar != null) {
       final z = _zonaLugar!;
-      final cuando = _dateController.text.isEmpty ? 'hoy rige' : 'ese día regía';
+      final cuando = _birth == null ? 'hoy rige' : 'ese día regía';
       linea = Text(
         '${z.timezone} · $cuando ${z.rotulo}'
         '${z.horarioVerano ? ' · horario de verano' : ''}',
@@ -814,16 +364,26 @@ class _CreateAstralChartScreenState extends State<CreateAstralChartScreen> {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+      padding: const EdgeInsets.fromLTRB(12, 12, 4, 2),
       decoration: BoxDecoration(
-        color: Colors.black26,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+        color: PickerColors.field,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: PickerColors.cyan.withValues(alpha: 0.2)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          KeyedSubtree(key: const Key('zona-linea'), child: linea),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: Icon(Icons.schedule_rounded, color: PickerColors.secondary, size: 18),
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: KeyedSubtree(key: const Key('zona-linea'), child: linea)),
+            ],
+          ),
           Align(
             alignment: Alignment.centerRight,
             child: Wrap(
@@ -831,13 +391,90 @@ class _CreateAstralChartScreenState extends State<CreateAstralChartScreen> {
                 if (_zonaManual != null)
                   TextButton(
                     onPressed: () => setState(() => _zonaManual = null),
-                    style: TextButton.styleFrom(foregroundColor: secondaryTextColor),
+                    style: TextButton.styleFrom(foregroundColor: PickerColors.secondary),
                     child: const Text('Usar la del lugar', style: TextStyle(fontSize: 12)),
                   ),
                 TextButton(
                   onPressed: _cambiarZona,
-                  style: TextButton.styleFrom(foregroundColor: accentCyan),
+                  style: TextButton.styleFrom(foregroundColor: PickerColors.cyan),
                   child: const Text('Cambiar zona', style: TextStyle(fontSize: 12)),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Rótulo de cada parte del formulario.
+class _Section extends StatelessWidget {
+  const _Section(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Text(
+        text.toUpperCase(),
+        style: const TextStyle(
+          color: PickerColors.secondary,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.1,
+        ),
+      ),
+    );
+  }
+}
+
+/// El lugar de nacimiento elegido, como la tarjeta de «Explorar».
+class _ChosenPlace extends StatelessWidget {
+  const _ChosenPlace({required this.place});
+
+  final PlaceResult place;
+
+  @override
+  Widget build(BuildContext context) {
+    final detail = place.detail.isNotEmpty && place.detail != place.name ? place.detail : null;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            PickerColors.cyan.withValues(alpha: 0.10),
+            PickerColors.violet.withValues(alpha: 0.08),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: PickerColors.cyan.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.place_rounded, color: PickerColors.cyan, size: 22),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  place.name,
+                  style: const TextStyle(color: PickerColors.text, fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+                if (detail != null)
+                  Text(
+                    detail,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: PickerColors.secondary, fontSize: 12),
+                  ),
+                const SizedBox(height: 2),
+                Text(
+                  '${place.location.latParam} · ${place.location.lonParam}',
+                  style: const TextStyle(color: PickerColors.secondary, fontSize: 12.5),
                 ),
               ],
             ),
@@ -875,42 +512,22 @@ class _ZonaPickerState extends State<_ZonaPicker> {
         child: SizedBox(
           height: MediaQuery.sizeOf(context).height * 0.7,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Padding(
-                padding: EdgeInsets.fromLTRB(20, 20, 20, 4),
-                child: Text(
-                  'Cambiar zona',
-                  style: TextStyle(color: accentCyan, fontWeight: FontWeight.bold, fontSize: 16),
-                ),
-              ),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 20),
-                child: Text(
-                  'Solo si la hora se anotó en otra zona que la del lugar de nacimiento.',
-                  style: TextStyle(color: secondaryTextColor, fontSize: 12, height: 1.35),
+                padding: EdgeInsets.fromLTRB(18, 20, 18, 0),
+                child: PickerHeader(
+                  icon: Icons.schedule_rounded,
+                  title: 'Cambiar zona',
+                  subtitle: 'Solo si la hora se anotó en otra zona que la del lugar de nacimiento.',
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF0F172A),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-                  ),
-                  child: TextField(
-                    autofocus: false,
-                    onChanged: (v) => setState(() => _filtro = v.trim()),
-                    style: const TextStyle(color: textColor, fontSize: 14),
-                    decoration: const InputDecoration(
-                      hintText: 'Buscar, p. ej. Madrid',
-                      hintStyle: TextStyle(color: secondaryTextColor, fontSize: 14),
-                      border: InputBorder.none,
-                      prefixIcon: Icon(Icons.search, color: secondaryTextColor, size: 20),
-                      contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                    ),
-                  ),
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
+                child: TextField(
+                  onChanged: (v) => setState(() => _filtro = v.trim()),
+                  style: const TextStyle(color: PickerColors.text),
+                  decoration: pickerDecoration(hint: 'Buscar, p. ej. Madrid', prefix: Icons.search_rounded),
                 ),
               ),
               Expanded(
@@ -921,16 +538,17 @@ class _ZonaPickerState extends State<_ZonaPicker> {
                     final actual = z == widget.actual;
                     return ListTile(
                       dense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 18),
                       title: Text(
                         z,
                         style: TextStyle(
-                          color: actual ? accentCyan : textColor,
+                          color: actual ? PickerColors.cyan : PickerColors.text,
                           fontSize: 14,
                           fontWeight: actual ? FontWeight.bold : FontWeight.normal,
                         ),
                       ),
                       trailing: actual
-                          ? const Icon(Icons.check, color: accentCyan, size: 18)
+                          ? const Icon(Icons.check_rounded, color: PickerColors.cyan, size: 18)
                           : null,
                       onTap: () => Navigator.pop(context, z),
                     );
