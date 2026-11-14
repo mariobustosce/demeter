@@ -64,6 +64,8 @@ dependencies:
   share_plus: ^13.3.1
   flutter_map: ^8.3.2
   latlong2: ^0.10.1
+  # Plugin nativo: va en dependencies, en dev_dependencies rompe el build release.
+  flutter_native_splash: ^2.4.7
   # Login con TikTok: el flujo web en Custom Tab / ASWebAuthenticationSession.
   flutter_web_auth_2: 5.1.0
   # sha256 del PKCE; misma versión que ya venía transitiva.
@@ -82,7 +84,6 @@ dev_dependencies:
   # El WebView falso de los tests; misma versión que trae webview_flutter.
   webview_flutter_platform_interface: 2.15.1
   flutter_launcher_icons: ^0.14.4
-  flutter_native_splash: ^2.4.7
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
