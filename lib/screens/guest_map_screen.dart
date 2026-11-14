@@ -74,8 +74,15 @@ class _GuestMapScreenState extends State<GuestMapScreen> {
     saveMapMode(mode);
   }
 
-  Future<Uri> _buildUrl(double ratio, {bool renew = false}) async =>
-      MapUrls.guest(_mode, location: _location, ratio: ratio);
+  Future<Uri> _buildUrl(double ratio, {bool renew = false}) async => MapUrls.guest(
+        _mode,
+        location: _location,
+        ratio: ratio,
+        textScale: _textScale(),
+      );
+
+  /// La letra del sistema, para que el mapa la respete en sus textos.
+  double _textScale() => mounted ? MediaQuery.textScalerOf(context).scale(16) / 16 : 1;
 
   void _invite() {
     // No tapa el login ni un diálogo que esté encima.

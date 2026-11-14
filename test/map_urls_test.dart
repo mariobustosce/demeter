@@ -41,6 +41,40 @@ void main() {
     });
   });
 
+  group('letra del sistema', () {
+    test('con la letra normal la URL no cambia', () {
+      final uri = MapUrls.guest(MapMode.basico, ratio: 2, textScale: 1, webBase: web);
+      expect(uri.queryParameters.containsKey('letra'), isFalse);
+    });
+
+    test('agrandada viaja con 2 decimales, también en el mapa del usuario', () {
+      expect(
+        MapUrls.guest(MapMode.profesional, ratio: 2, textScale: 1.15, webBase: web)
+            .queryParameters['letra'],
+        '1.15',
+      );
+      expect(
+        MapUrls.user(view, MapMode.profesional, favoriteId: 3, ratio: 2, textScale: 1.2)
+            .queryParameters['letra'],
+        '1.20',
+      );
+    });
+
+    test('se acota a 1.3 y lo que no es número no agranda', () {
+      expect(
+        MapUrls.guest(MapMode.basico, ratio: 2, textScale: 2, webBase: web)
+            .queryParameters['letra'],
+        '1.30',
+      );
+      expect(MapUrls.clampTextScale(double.nan), 1.0);
+      expect(
+        MapUrls.guest(MapMode.basico, ratio: 2, textScale: double.nan, webBase: web)
+            .queryParameters.containsKey('letra'),
+        isFalse,
+      );
+    });
+  });
+
   group('usuario', () {
     test('en su ubicación: el token va en el path y lat/lon en la query', () {
       final uri = MapUrls.user(

@@ -18,10 +18,11 @@ class MapUrls {
     MapMode mode, {
     RoundedLocation? location,
     required double ratio,
+    double textScale = 1,
     String? webBase,
   }) =>
       Uri.parse('${webBase ?? kWebBase}$_mapPath${mode.name}').replace(
-        queryParameters: _query(ratio, location),
+        queryParameters: _query(ratio, location, textScale: textScale),
       );
 
   /// El mapa del usuario: [viewBase] es el `base_url` de su token de vista.
@@ -35,21 +36,41 @@ class MapUrls {
     RoundedLocation? location,
     int? moment,
     required double ratio,
+    double textScale = 1,
   }) {
     final path = favoriteId == null
         ? '$viewBase/${mode.name}'
         : '$viewBase/${mode.name}/f/$favoriteId';
     return Uri.parse(path).replace(
-      queryParameters: _query(ratio, favoriteId == null ? location : null, moment),
+      queryParameters: _query(
+        ratio,
+        favoriteId == null ? location : null,
+        moment: moment,
+        textScale: textScale,
+      ),
     );
   }
 
-  static Map<String, String> _query(double ratio, RoundedLocation? location, [int? moment]) => {
+  /// [textScale] solo viaja si agranda: con la letra normal la URL no cambia.
+  static Map<String, String> _query(
+    double ratio,
+    RoundedLocation? location, {
+    int? moment,
+    double textScale = 1,
+  }) =>
+      {
         if (location != null) 'lat': location.latParam,
         if (location != null) 'lon': location.lonParam,
         'ratio': clampRatio(ratio).toStringAsFixed(2),
         if (moment != null) 'momento': '$moment',
+        if (textScale > 1.01) 'letra': clampTextScale(textScale).toStringAsFixed(2),
       };
+
+  /// La letra del sistema (Ajustes de Android o iOS) que el mapa aplica a sus
+  /// textos. El zoom de texto del WebView no llega a los textos de un SVG: por
+  /// eso viaja en la URL. Más de [kMapTextScaleMax] ya monta los rótulos.
+  static double clampTextScale(double scale) =>
+      scale.isFinite ? scale.clamp(1.0, kMapTextScaleMax) : 1.0;
 
   /// Alto ÷ ancho dentro del rango que acepta el servidor.
   static double clampRatio(double ratio) =>

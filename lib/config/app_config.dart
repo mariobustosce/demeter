@@ -26,6 +26,9 @@ final String kWebBase = kApiBase.replaceFirst(RegExp(r'/api/?$'), '');
 const double kMapRatioMin = 1.5;
 const double kMapRatioMax = 2.4;
 
+/// Tope de `?letra=` (la letra del sistema en el mapa). El servidor acota igual.
+const double kMapTextScaleMax = 1.3;
+
 /// Cuándo sube la hoja que invita al invitado a entrar o crear la cuenta.
 const Duration kGuestInviteDelay = Duration(seconds: 8);
 

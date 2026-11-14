@@ -155,6 +155,8 @@ class _UserMapTabState extends State<UserMapTab>
   }
 
   Future<Uri> _buildUrl(double ratio, {bool renew = false}) async {
+    // Antes del await: después el widget puede ya no estar montado.
+    final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
     final view = await MapViewService.instance.get(renew: renew);
     return MapUrls.user(
       view.baseUrl,
@@ -163,6 +165,7 @@ class _UserMapTabState extends State<UserMapTab>
       location: _location,
       moment: _moment == null ? null : _moment!.millisecondsSinceEpoch ~/ 1000,
       ratio: ratio,
+      textScale: textScale,
     );
   }
 
