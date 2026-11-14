@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -322,7 +324,15 @@ class _MapWebViewState extends State<MapWebView>
           fit: StackFit.expand,
           children: [
             const ColoredBox(color: kSkyColor),
-            if (_url != null && _shown) WebViewWidget(controller: _controller),
+            if (_url != null && _shown)
+              WebViewWidget(
+                controller: _controller,
+                // El mapa se queda con todos sus gestos: deslizar sobre él lo
+                // mueve y no cambia de pestaña.
+                gestureRecognizers: const {
+                  Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
+                },
+              ),
             if (error != null)
               _MapError(message: error, onRetry: _load)
             else if (_loading)

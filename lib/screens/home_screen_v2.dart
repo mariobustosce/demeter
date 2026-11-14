@@ -41,7 +41,7 @@ class _HomeScreenV2State extends State<HomeScreenV2>
   // Los tres pilares, en el orden del portal: DEMETER (el mapa), OBSERVATORIO
   // y CONSULTAS. Las alertas están en el menú de la cuenta.
   late final TabController _tabs = TabController(length: 3, vsync: this)
-    ..addListener(_onTabChanged);
+    ..animation!.addListener(_onTabMoved);
   bool _mapActive = true;
 
   final PushService _push = PushService.instance;
@@ -110,9 +110,10 @@ class _HomeScreenV2State extends State<HomeScreenV2>
     }
   }
 
-  /// El WebView del mapa solo está en pantalla con su pestaña a la vista.
-  void _onTabChanged() {
-    final map = _tabs.index == 0;
+  /// El WebView del mapa solo está en pantalla mientras se ve algo de su
+  /// pestaña, también a mitad de un deslizamiento.
+  void _onTabMoved() {
+    final map = _tabs.animation!.value < 1;
     if (map != _mapActive) setState(() => _mapActive = map);
   }
 
@@ -328,7 +329,9 @@ class _HomeScreenV2State extends State<HomeScreenV2>
         top: false,
         child: TabBarView(
           controller: _tabs,
-          physics: const NeverScrollableScrollPhysics(), // Evita conflicto con gestos
+          // Deslizar cambia de pilar, como en Instagram. Sobre el mapa no: el
+          // WebView se queda el gesto (ver MapWebView); ahí se desliza sobre
+          // la barra de arriba o el banner.
           children: [
             UserMapTab(active: _mapActive, footer: _bannerSlot()),
             const ObservatorioTab(),
