@@ -8,6 +8,7 @@ import 'package:demeter/services/coin_balance.dart';
 import 'package:demeter/services/observatorio_service.dart';
 import 'package:demeter/widgets/observatorio/anomalia_diaria.dart';
 import 'package:demeter/widgets/observatorio/carrera_lluvia.dart';
+import 'package:demeter/widgets/observatorio/climograma.dart';
 import 'package:demeter/widgets/observatorio/esta_noche.dart';
 import 'package:demeter/widgets/observatorio/fase_luna.dart';
 import 'package:demeter/widgets/observatorio/luz_y_sol.dart';
@@ -167,6 +168,49 @@ Map<String, dynamic> _resumenNuevo() => {
       },
     };
 
+Map<String, dynamic> _mes(String mes, int dias, int conDato,
+        {double? tmax, double? tmin, List<double>? normal, double? anomalia, double? lluvia, double? lluviaNormal,
+        int diasLluvia = 0, int calidos = 0}) =>
+    {
+      'mes': mes,
+      'etiqueta': mes,
+      'dias': dias,
+      'dias_con_dato': conDato,
+      'tmax': tmax,
+      'tmin': tmin,
+      'normal': normal,
+      'anomalia': anomalia,
+      'lluvia': lluvia,
+      'dias_lluvia': diasLluvia,
+      'lluvia_normal': lluviaNormal,
+      'calidos': calidos,
+      'frescos': 0,
+    };
+
+/// El año: un día vacío de antes del estudio, los meses y sin lo de cada foto ni cada noche.
+Map<String, dynamic> _resumenAnual() {
+  final base = _resumenNuevo();
+  return {
+    ...base,
+    'dias_ventana': 365,
+    'turnos': null,
+    'dias': [
+      {'fecha': '2026-10-31', 'n': 0, 'tmax': null, 'tmin': null, 'lluvia': null},
+      ...base['dias'] as List,
+    ],
+    'meses': [
+      _mes('2026-08', 2, 0, normal: [18, 5]),
+      _mes('2026-09', 30, 30, tmax: 19.5, tmin: 6.1, normal: [18, 5], anomalia: 1.3, lluvia: 40, lluviaNormal: 50,
+          diasLluvia: 5, calidos: 2),
+      _mes('2026-10', 31, 31, tmax: 21, tmin: 7.4, normal: [21.2, 7.1], anomalia: 0.1, lluvia: 20, lluviaNormal: 30,
+          diasLluvia: 3),
+      _mes('2026-11', 3, 3, tmax: 22.2, tmin: 7.7, normal: [20, 7], anomalia: 1.3, lluvia: 4.8, lluviaNormal: 3,
+          diasLluvia: 1, calidos: 1),
+    ],
+    'cielo': {...base['cielo'] as Map, 'noches': null},
+  };
+}
+
 const _nombresTurno = ['noche', 'manana', 'dia', 'tarde'];
 const _horasTurno = ['01:00', '07:00', '13:00', '19:00'];
 
@@ -246,7 +290,10 @@ void main() {
               return http.Response(jsonEncode({'id': 1, 'celestial_coins': 475}), 200, headers: _json);
             }
             if (p.endsWith('/resumen')) {
-              body = servidorNuevo ? _resumenNuevo() : _resumen(conNormal: conNormal);
+              final dias = req.url.queryParameters['dias'];
+              body = servidorNuevo
+                  ? (dias == '365' ? _resumenAnual() : _resumenNuevo())
+                  : _resumen(conNormal: conNormal);
             } else if (p.endsWith('/capturas')) {
               final pagina = req.url.queryParameters['page'] ?? '1';
               body = {
@@ -366,6 +413,77 @@ void main() {
     expect(find.textContaining('Saturno\nal NO, alto (53°) · se pone a las 02:45', findRichText: true), findsOneWidget);
     expect(find.text('Más tarde, antes del alba (05:40):'), findsOneWidget);
     expect(find.textContaining('Júpiter\nsale a las 00:49', findRichText: true), findsOneWidget);
+  });
+
+  testWidgets('el selector pide el año: el climograma reemplaza a lo de cada día', (tester) async {
+    servidorNuevo = true;
+    await abrir(tester);
+    expect(find.text('Últimos 14 días'), findsOneWidget);
+    expect(pedidos.where((r) => r.url.path.endsWith('/resumen')).single.url.queryParameters, isEmpty);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, '1 año'));
+    await frames(tester);
+
+    expect(pedidos.last.url.queryParameters['dias'], '365');
+    expect(find.text('Último año'), findsOneWidget);
+    expect(find.text('Mes a mes'), findsOneWidget);
+    expect(
+      find.text('De los 3 meses, 2 más cálidos de lo normal (más de 1 °C). El que más se apartó: sep 2026, +1,3 °C. '
+          'Llovió 65 mm, el 78 % de lo normal (83 mm).'),
+      findsOneWidget,
+    );
+    // Lo de cada día, cada foto y cada noche no va; la lluvia, el viento, el Sol y esta noche, sí.
+    expect(find.text('¿Más cálido o más fresco que lo normal?'), findsNothing);
+    expect(find.text('Temperatura de cada día'), findsNothing);
+    expect(find.text('Radiación UV'), findsNothing);
+    expect(find.text('Presión'), findsNothing);
+    expect(find.text('Noches para observar'), findsNothing);
+    expect(find.text('Lluvia acumulada'), findsOneWidget);
+    expect(find.text('El Sol'), findsOneWidget);
+    expect(find.text('Esta noche'), findsOneWidget);
+
+    // Tocar noviembre lo cuenta, con el aviso de mes a medias.
+    final g = tester.getRect(find.byType(Climograma).first);
+    await tester.tapAt(Offset(g.left + 34 + (g.width - 34) / 3 * 2.5, g.top + 60));
+    await tester.pump();
+    expect(find.textContaining('nov 2026 · máx. media 22,2 °C · mín. media 7,7 °C (normal 20,0 y 7,0) · +1,3 °C'),
+        findsOneWidget);
+    expect(find.textContaining('Mes a medias: 3 de 30 días con temperatura.'), findsOneWidget);
+  });
+
+  testWidgets('con el servidor anterior, otra ventana vuelve a 14 días y lo avisa', (tester) async {
+    await abrir(tester);
+    await tester.tap(find.widgetWithText(ChoiceChip, '3 meses'));
+    await frames(tester);
+
+    expect(pedidos.last.url.queryParameters['dias'], '90');
+    expect(find.text('Ver 3 meses llega con la próxima actualización del servidor.'), findsOneWidget);
+    expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '14 días')).selected, isTrue);
+    expect(find.text('Últimos 14 días'), findsOneWidget);
+  });
+
+  test('ventanas largas: sin los días de antes del estudio y con el eje por meses', () {
+    final r = ResumenEstudio.fromJson(_resumenAnual());
+    expect(r.porMeses, isTrue);
+    expect(r.dias, hasLength(4));
+    expect(r.diasDelEstudio.first.fecha, '2026-11-01');
+    expect(r.mesesDelEstudio.map((m) => m.mes), ['2026-09', '2026-10', '2026-11']);
+    expect(r.mesesDelEstudio.last.incompleto, isTrue);
+    expect(r.mesesDelEstudio[1].incompleto, isFalse);
+
+    // 40 días desde el 25 de octubre: «oct» no cabe antes de «nov» y se omite.
+    final fechas = [
+      for (var i = 0; i < 40; i++) DateTime(2026, 10, 25 + i).toIso8601String().substring(0, 10),
+    ];
+    final e = etiquetasDias(fechas);
+    expect(e.first, isNull);
+    expect(e[7], 'nov');
+    expect(e[37], 'dic');
+    expect(e.whereType<String>(), ['nov', 'dic']);
+    expect(etiquetasDias(['2026-11-01', '2026-11-02']), ['01', '02']);
+
+    expect(lecturaMeses([const MesEstudio(mes: '2026-11', diasConDato: 30, anomalia: 0.4)]),
+        'El mes estuvo cerca de lo normal (+0,4 °C).');
   });
 
   test('el Sol y las noches en palabras: solsticio, polos, meses y fases', () {

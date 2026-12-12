@@ -32,9 +32,13 @@ class ObservatorioService {
         (throw const ApiException('Respuesta inesperada del servidor.'));
   }
 
-  /// Los últimos 14 días, como el detalle web.
-  Future<ResumenEstudio> resumen14(int id) async =>
-      ResumenEstudio.fromJson(jsonMap(await _api.get('/estudios/$id/resumen')));
+  /// Las ventanas del resumen: 14 y 30 días, 3 meses y un año.
+  static const ventanas = [14, 30, 90, 365];
+
+  /// Los últimos `dias` días (14 por defecto, como el detalle web). Un
+  /// servidor anterior ignora `dias` y responde 14: lo dice `diasVentana`.
+  Future<ResumenEstudio> resumenEstudio(int id, {int dias = 14}) async => ResumenEstudio.fromJson(jsonMap(
+      await _api.get('/estudios/$id/resumen', query: dias == 14 ? null : {'dias': '$dias'})));
 
   /// Una página de capturas, la más reciente primero (máx. 200 por página).
   Future<PaginaCapturas> capturas(int id, {int pagina = 1, int porPagina = 50}) async =>

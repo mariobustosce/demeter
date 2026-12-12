@@ -118,12 +118,17 @@ class CarreraLluviaPainter extends CustomPainter {
     final hueco = Paint()
       ..color = kTextoTenue.withValues(alpha: 0.35)
       ..strokeWidth = 1;
+    // Con meses de días no caben los puntos ni las marcas de hueco: la línea
+    // se corta igual donde falta el dato.
+    final denso = dias.length > 31;
     Offset? previo = Offset(_izq, y(0));
     for (var i = 0; i < dias.length; i++) {
       final v = medida[i];
       if (v == null) {
-        for (var py = _arriba; py < base; py += 6) {
-          canvas.drawLine(Offset(x(i) - ancho / 2, py), Offset(x(i) - ancho / 2, py + 2), hueco);
+        if (!denso) {
+          for (var py = _arriba; py < base; py += 6) {
+            canvas.drawLine(Offset(x(i) - ancho / 2, py), Offset(x(i) - ancho / 2, py + 2), hueco);
+          }
         }
         previo = null;
         continue;
@@ -131,7 +136,7 @@ class CarreraLluviaPainter extends CustomPainter {
       final punto = Offset(x(i), y(v));
       if (previo != null) canvas.drawLine(previo, punto, linea);
       previo = punto;
-      if ((dias[i].lluvia ?? 0) >= umbral) {
+      if (!denso && (dias[i].lluvia ?? 0) >= umbral) {
         canvas.drawCircle(punto, 4, Paint()..color = kTarjeta);
         canvas.drawCircle(punto, 3, Paint()..color = kColorLluvia);
       }
@@ -154,11 +159,10 @@ class CarreraLluviaPainter extends CustomPainter {
       _texto(canvas, 'normal ${numeroEs(accNormal)}', Offset(xr, yNormal), kTextoTenue, 10);
     }
 
+    final etiquetas = etiquetasDias([for (final d in dias) d.fecha]);
     for (var i = 0; i < dias.length; i++) {
-      if (dias.length <= 16 || i.isEven) {
-        final d = dias[i].fecha;
-        _texto(canvas, d.length >= 10 ? d.substring(8, 10) : d, Offset(x(i) - ancho / 2, _yEtiquetas), kTextoTenue, 9.5,
-            centrado: true);
+      if (etiquetas[i] case final e?) {
+        _texto(canvas, e, Offset(x(i) - ancho / 2, _yEtiquetas), kTextoTenue, 9.5, centrado: true);
       }
     }
   }

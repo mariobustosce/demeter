@@ -81,6 +81,30 @@ String numeroEs(double? v, [int dec = 1]) => v == null ? '—' : v.toStringAsFix
 
 const _meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
+/// `2026-11` / `2026-11-03` → `nov`.
+String mesCorto(String fecha) {
+  final p = fecha.split('-');
+  final m = p.length > 1 ? int.tryParse(p[1]) : null;
+  return m == null || m < 1 || m > 12 ? fecha : _meses[m - 1];
+}
+
+/// Las etiquetas del eje de días: cada día hasta 16, día por medio hasta 31
+/// y, con más, el nombre del mes donde empieza (el primero solo si a su mes
+/// le quedan 8 días o más, para no pisar al siguiente).
+List<String?> etiquetasDias(List<String> fechas) {
+  final n = fechas.length;
+  String dia(String f) => f.length >= 10 ? f.substring(8, 10) : f;
+  if (n <= 31) return [for (var i = 0; i < n; i++) n <= 16 || i.isEven ? dia(fechas[i]) : null];
+
+  final salida = List<String?>.filled(n, null);
+  for (var i = 1; i < n; i++) {
+    if (mesCorto(fechas[i]) != mesCorto(fechas[i - 1])) salida[i] = mesCorto(fechas[i]);
+  }
+  final siguiente = salida.indexWhere((e) => e != null);
+  if (siguiente < 0 || siguiente >= 8) salida[0] = mesCorto(fechas[0]);
+  return salida;
+}
+
 /// `2026-11-03` → `3 nov`.
 String fechaCorta(String iso) {
   final p = iso.split('-');

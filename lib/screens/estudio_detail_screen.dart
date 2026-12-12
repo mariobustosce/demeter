@@ -8,6 +8,7 @@ import '../services/observatorio_service.dart';
 import '../widgets/firmamento/tablas.dart';
 import '../widgets/observatorio/anomalia_diaria.dart';
 import '../widgets/observatorio/carrera_lluvia.dart';
+import '../widgets/observatorio/climograma.dart';
 import '../widgets/observatorio/esta_noche.dart';
 import '../widgets/observatorio/luz_y_sol.dart';
 import '../widgets/observatorio/noches_observar.dart';
@@ -68,6 +69,10 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
 
   late Estudio _estudio = widget.estudio;
   ResumenEstudio? _resumen;
+
+  /// La ventana del resumen (14, 30, 90 o 365 días) y si se está pidiendo otra.
+  int _ventana = 14;
+  bool _cambiandoVentana = false;
   final List<Captura> _capturas = [];
   PaginaCapturas? _pagina;
   String? _error;
@@ -169,12 +174,14 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
     setState(() => _error = null);
     try {
       final id = widget.estudio.id;
-      final r = await Future.wait([_service.estudio(id), _service.resumen14(id), _service.capturas(id)]);
+      final r = await Future.wait(
+          [_service.estudio(id), _service.resumenEstudio(id, dias: _ventana), _service.capturas(id)]);
       if (!mounted) return;
       final pagina = r[2] as PaginaCapturas;
       setState(() {
         _estudio = r[0] as Estudio;
         _resumen = r[1] as ResumenEstudio;
+        _ventana = _resumen!.diasVentana;
         _pagina = pagina;
         _capturas
           ..clear()
@@ -227,67 +234,8 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
                 children: [
                   _cabecera(),
                   _Seccion(titulo: 'Archivo del estudio', child: _archivo()),
-                  _Seccion(titulo: 'Últimos ${_resumen!.diasVentana} días', child: _resumenDe(_resumen!)),
-                  if (_resumen!.dias.any((d) => d.anomalia != null))
-                    _Seccion(
-                      titulo: '¿Más cálido o más fresco que lo normal?',
-                      subtitulo: 'cada día contra la temperatura normal de su fecha',
-                      child: _anomalias(_resumen!),
-                    ),
-                  if (_resumen!.dias.isNotEmpty)
-                    _Seccion(
-                      titulo: 'Temperatura de cada día',
-                      subtitulo: 'de la mínima a la máxima, sobre la franja normal',
-                      child: _rango(_resumen!),
-                    ),
-                  if (_resumen!.dias.any((d) => d.lluvia != null))
-                    _Seccion(
-                      titulo: 'Lluvia acumulada',
-                      subtitulo: 'lo que llovió contra lo que suele llover en estas fechas',
-                      child: _lluvia(_resumen!),
-                    ),
-                  if (_resumen!.rosa case final rosa? when rosa.total > 0)
-                    _Seccion(
-                      titulo: '¿De dónde vino el viento?',
-                      subtitulo: 'cada pétalo apunta al rumbo de donde sopla',
-                      child: _viento(rosa, _resumen!.dias),
-                    ),
-                  if (_resumen!.turnos.any((t) => t.pr != null))
-                    _Seccion(
-                      titulo: 'Presión',
-                      subtitulo: 'a nivel del mar, foto a foto',
-                      child: _presion(_resumen!.turnos),
-                    ),
-                  if (_resumen!.turnos.any((t) => t.td != null))
-                    _Seccion(
-                      titulo: '¿Qué tan húmedo se sintió?',
-                      subtitulo: 'el punto de rocío, foto a foto',
-                      child: _humedad(_resumen!.turnos),
-                    ),
-                  if (_resumen!.dias.any((d) => d.uv != null))
-                    _Seccion(
-                      titulo: 'Radiación UV',
-                      subtitulo: 'el máximo previsto de cada día, con las nubes del pronóstico',
-                      child: _uv(_resumen!.dias),
-                    ),
-                  if (_resumen!.cielo?.sol case final sol? when sol.isNotEmpty)
-                    _Seccion(
-                      titulo: 'El Sol',
-                      subtitulo: 'las horas de luz de cada día y cuántas tuvieron sol directo',
-                      child: _sol(sol, _resumen!.dias),
-                    ),
-                  if (_resumen!.cielo?.noches case final noches? when noches.isNotEmpty)
-                    _Seccion(
-                      titulo: 'Noches para observar',
-                      subtitulo: 'las nubes y la Luna de cada noche',
-                      child: _noches(noches),
-                    ),
-                  if (_resumen!.cielo?.estaNoche case final noche?)
-                    _Seccion(
-                      titulo: 'Esta noche',
-                      subtitulo: 'la Luna y los planetas a simple vista',
-                      child: _estaNoche(noche),
-                    ),
+                  _selectorVentana(),
+                  ..._secciones(_resumen!),
                   _Seccion(
                     titulo: 'Capturas',
                     subtitulo: 'en la hora local del lugar',
@@ -298,6 +246,176 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
                 ],
               ),
             ),
+    );
+  }
+
+  // --- Ventana ------------------------------------------------------------
+
+  static const Map<int, String> _nombresVentana = {14: '14 días', 30: '30 días', 90: '3 meses', 365: '1 año'};
+
+  static String _tituloVentana(int dias) => switch (dias) {
+        90 => 'Últimos 3 meses',
+        365 => 'Último año',
+        _ => 'Últimos $dias días',
+      };
+
+  Future<void> _cambiarVentana(int dias) async {
+    if (dias == _ventana || _cambiandoVentana) return;
+    final antes = _ventana;
+    setState(() {
+      _ventana = dias;
+      _cambiandoVentana = true;
+    });
+    try {
+      final r = await _service.resumenEstudio(widget.estudio.id, dias: dias);
+      if (!mounted) return;
+      setState(() {
+        _resumen = r;
+        // Un servidor anterior responde siempre 14 días: el selector lo sigue.
+        _ventana = r.diasVentana;
+      });
+      if (r.diasVentana != dias) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Ver ${_nombresVentana[dias]} llega con la próxima actualización del servidor.')),
+        );
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _ventana = antes);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _cambiandoVentana = false);
+    }
+  }
+
+  Widget _selectorVentana() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final dias in ObservatorioService.ventanas)
+                ChoiceChip(
+                  label: Text(_nombresVentana[dias] ?? '$dias días'),
+                  selected: _ventana == dias,
+                  onSelected: _cambiandoVentana ? null : (_) => _cambiarVentana(dias),
+                  showCheckmark: false,
+                  backgroundColor: kTarjeta,
+                  selectedColor: kCian.withValues(alpha: 0.18),
+                  side: BorderSide(color: _ventana == dias ? kCian : Colors.white.withValues(alpha: 0.1)),
+                  labelStyle: TextStyle(color: _ventana == dias ? kCian : kTextoTenue, fontSize: 13),
+                ),
+            ],
+          ),
+          if (_cambiandoVentana)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: LinearProgressIndicator(minHeight: 2, color: kCian, backgroundColor: Colors.transparent),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Las secciones del resumen. Con 14 y 30 días, día a día; con 3 meses y
+  /// un año, el climograma reemplaza a las barras de cada día (que no caben)
+  /// y lo de cada foto o cada noche no viene.
+  List<Widget> _secciones(ResumenEstudio r) {
+    final dias = r.diasDelEstudio;
+    final desde = dias.isEmpty ? null : dias.first.fecha;
+    final sol = [
+      for (final s in r.cielo?.sol ?? const <SolDia>[])
+        if (desde == null || s.fecha.compareTo(desde) >= 0) s,
+    ];
+    final meses = r.mesesDelEstudio;
+
+    return [
+      _Seccion(titulo: _tituloVentana(r.diasVentana), child: _resumenDe(r)),
+      if (r.porMeses && meses.isNotEmpty)
+        _Seccion(
+          titulo: 'Mes a mes',
+          subtitulo: 'temperatura y lluvia de cada mes contra lo normal',
+          child: _climograma(meses),
+        ),
+      if (!r.porMeses && dias.any((d) => d.anomalia != null))
+        _Seccion(
+          titulo: '¿Más cálido o más fresco que lo normal?',
+          subtitulo: 'cada día contra la temperatura normal de su fecha',
+          child: _anomalias(dias),
+        ),
+      if (!r.porMeses && dias.isNotEmpty)
+        _Seccion(
+          titulo: 'Temperatura de cada día',
+          subtitulo: 'de la mínima a la máxima, sobre la franja normal',
+          child: _rango(r, dias),
+        ),
+      if (dias.any((d) => d.lluvia != null))
+        _Seccion(
+          titulo: 'Lluvia acumulada',
+          subtitulo: 'lo que llovió contra lo que suele llover en estas fechas',
+          child: _lluvia(dias, r.umbralLluvia),
+        ),
+      if (r.rosa case final rosa? when rosa.total > 0)
+        _Seccion(
+          titulo: '¿De dónde vino el viento?',
+          subtitulo: 'cada pétalo apunta al rumbo de donde sopla',
+          child: _viento(rosa, dias),
+        ),
+      if (r.turnos.any((t) => t.pr != null))
+        _Seccion(titulo: 'Presión', subtitulo: 'a nivel del mar, foto a foto', child: _presion(r.turnos)),
+      if (r.turnos.any((t) => t.td != null))
+        _Seccion(
+          titulo: '¿Qué tan húmedo se sintió?',
+          subtitulo: 'el punto de rocío, foto a foto',
+          child: _humedad(r.turnos),
+        ),
+      if (!r.porMeses && dias.any((d) => d.uv != null))
+        _Seccion(
+          titulo: 'Radiación UV',
+          subtitulo: 'el máximo previsto de cada día, con las nubes del pronóstico',
+          child: _uv(dias),
+        ),
+      if (sol.isNotEmpty)
+        _Seccion(
+          titulo: 'El Sol',
+          subtitulo: 'las horas de luz de cada día y cuántas tuvieron sol directo',
+          child: _sol(sol, dias),
+        ),
+      if (r.cielo?.noches case final noches? when noches.isNotEmpty)
+        _Seccion(titulo: 'Noches para observar', subtitulo: 'las nubes y la Luna de cada noche', child: _noches(noches)),
+      if (r.cielo?.estaNoche case final noche?)
+        _Seccion(titulo: 'Esta noche', subtitulo: 'la Luna y los planetas a simple vista', child: _estaNoche(noche)),
+    ];
+  }
+
+  Widget _climograma(List<MesEstudio> meses) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Lectura(lecturaMeses(meses)),
+        const SizedBox(height: 10),
+        Climograma(meses: meses),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            _Leyendita(Colors.white.withValues(alpha: 0.18), 'Temperatura normal del mes'),
+            const _Leyendita(kTonoCalido, 'Más de 1 °C sobre lo normal'),
+            const _Leyendita(kTonoFresco, 'Más de 1 °C bajo lo normal'),
+            const _Leyendita(kTonoNormal, 'Cerca de lo normal'),
+            const _Leyendita(kColorLluvia, 'Lluvia del mes'),
+            const _Leyendita(kColorLluviaNormal, 'Lluvia normal (raya)'),
+          ],
+        ),
+        const SizedBox(height: 6),
+        const _Tenue('Arriba, la barra va de la mínima media a la máxima media del mes; abajo, la lluvia total. '
+            'Más tenue: mes a medias (el primero, el actual o con días sin dato).'),
+      ],
     );
   }
 
@@ -402,12 +520,12 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
     );
   }
 
-  Widget _anomalias(ResumenEstudio r) {
-    final conPercentiles = r.dias.any((d) => d.porPercentiles);
+  Widget _anomalias(List<DiaEstudio> dias) {
+    final conPercentiles = dias.any((d) => d.porPercentiles);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        AnomaliaDiaria(dias: r.dias),
+        AnomaliaDiaria(dias: dias),
         const SizedBox(height: 10),
         Wrap(
           spacing: 12,
@@ -423,18 +541,18 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
             ? 'Arriba de la línea, más cálido que lo normal; abajo, más fresco. «Inusual» es lo que pasa 1 de cada '
                 '10 años en esa fecha.'
             : 'Arriba de la línea, más cálido que lo normal; abajo, más fresco.'),
-        if (r.dias.any((d) => d.extremos == 'turnos'))
+        if (dias.any((d) => d.extremos == 'turnos'))
           const _Tenue('Más tenue: día medido solo con las 4 fotos, orientativo.'),
       ],
     );
   }
 
-  Widget _lluvia(ResumenEstudio r) {
-    final conNormal = CarreraLluvia.hayNormal(r.dias);
+  Widget _lluvia(List<DiaEstudio> dias, double umbral) {
+    final conNormal = CarreraLluvia.hayNormal(dias);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        CarreraLluvia(dias: r.dias, umbral: r.umbralLluvia),
+        CarreraLluvia(dias: dias, umbral: umbral),
         const SizedBox(height: 8),
         Wrap(
           spacing: 12,
@@ -442,25 +560,27 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
           children: [
             const _Leyendita(kColorLluvia, 'Lo que llovió'),
             if (conNormal) const _Leyendita(kColorLluviaNormal, 'Lo normal (línea cortada)'),
-            _Leyendita(kColorLluvia, 'Día de lluvia (${numeroEs(r.umbralLluvia, 0)} mm o más)', punto: true),
+            // Con meses de días los puntos no se dibujan.
+            if (dias.length <= 31)
+              _Leyendita(kColorLluvia, 'Día de lluvia (${numeroEs(umbral, 0)} mm o más)', punto: true),
           ],
         ),
         const SizedBox(height: 6),
         _Tenue(conNormal
             ? 'Si la línea azul queda bajo la normal, faltó agua; si la pasa, llovió más de lo habitual.'
             : 'La lluvia normal del lugar aún no está: por ahora solo se ve lo que llovió.'),
-        if (r.dias.any((d) => d.lluviaAprox))
+        if (dias.any((d) => d.lluviaAprox))
           const _Tenue('Las capturas antiguas solo traen la lluvia del instante: su total es aproximado.'),
       ],
     );
   }
 
-  Widget _rango(ResumenEstudio r) {
-    final conPercentiles = r.dias.any((d) => d.porPercentiles);
+  Widget _rango(ResumenEstudio r, List<DiaEstudio> dias) {
+    final conPercentiles = dias.any((d) => d.porPercentiles);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        RangoDiario(dias: r.dias),
+        RangoDiario(dias: dias),
         const SizedBox(height: 6),
         Wrap(
           spacing: 12,
@@ -474,7 +594,7 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
             ],
           ],
         ),
-        if (r.dias.every((d) => d.normal == null))
+        if (dias.every((d) => d.normal == null))
           const Padding(
             padding: EdgeInsets.only(top: 6),
             child: _Tenue('La normal del lugar aún se está calculando.'),

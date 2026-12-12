@@ -308,6 +308,78 @@ class CieloEstudio {
   }
 }
 
+/// Un mes del climograma (`meses[]`, con 90 y 365 días): medias de máximas y
+/// mínimas, lluvia total y sus normales sobre los mismos días con dato.
+@immutable
+class MesEstudio {
+  const MesEstudio({
+    required this.mes,
+    this.dias = 0,
+    this.diasConDato = 0,
+    this.tmax,
+    this.tmin,
+    this.normal,
+    this.anomalia,
+    this.lluvia,
+    this.diasLluvia = 0,
+    this.lluviaNormal,
+    this.calidos = 0,
+    this.frescos = 0,
+  });
+
+  /// `AAAA-MM`.
+  final String mes;
+
+  /// Días del mes dentro de la ventana y cuántos tuvieron temperatura.
+  final int dias;
+  final int diasConDato;
+  final double? tmax;
+  final double? tmin;
+
+  /// `(máx, mín)` normales del mes.
+  final (double, double)? normal;
+  final double? anomalia;
+  final double? lluvia;
+  final int diasLluvia;
+  final double? lluviaNormal;
+
+  /// Días inusualmente cálidos y frescos (percentiles).
+  final int calidos;
+  final int frescos;
+
+  bool get conDatos => diasConDato > 0 || lluvia != null;
+
+  /// Al mes le faltan días (el primero o el de hoy, o fotos perdidas).
+  bool get incompleto => diasConDato < diasDelMes;
+
+  int get diasDelMes {
+    final p = mes.split('-');
+    final a = int.tryParse(p.first), m = p.length > 1 ? int.tryParse(p[1]) : null;
+    return a == null || m == null ? dias : DateTime(a, m + 1, 0).day;
+  }
+
+  static MesEstudio? fromJson(Object? json) {
+    if (json is! Map || json['mes'] is! String) return null;
+    final nor = json['normal'];
+    final a = nor is List && nor.length == 2 ? _d(nor[0]) : null;
+    final b = nor is List && nor.length == 2 ? _d(nor[1]) : null;
+    return MesEstudio(
+      mes: json['mes'] as String,
+      dias: _i(json['dias']) ?? 0,
+      diasConDato: _i(json['dias_con_dato']) ?? 0,
+      tmax: _d(json['tmax']),
+      tmin: _d(json['tmin']),
+      normal: a != null && b != null ? (a, b) : null,
+      anomalia: _d(json['anomalia']),
+      lluvia: _d(json['lluvia']),
+      diasLluvia: _i(json['dias_lluvia']) ?? 0,
+      lluviaNormal: _d(json['lluvia_normal']),
+      calidos: _i(json['calidos']) ?? 0,
+      frescos: _i(json['frescos']) ?? 0,
+    );
+  }
+}
+
 /// Un rumbo de la rosa: fotos por clase de Beaufort.
 @immutable
 class SectorViento {
@@ -437,6 +509,7 @@ class ResumenEstudio {
     this.rosa,
     this.turnos = const [],
     this.cielo,
+    this.meses,
   });
 
   final int diasVentana;
@@ -473,6 +546,26 @@ class ResumenEstudio {
 
   /// `null` en servidores anteriores.
   final CieloEstudio? cielo;
+
+  /// Solo con 90 y 365 días: el agregado de cada mes.
+  final List<MesEstudio>? meses;
+
+  /// Ventana larga: se lee por meses, no día a día.
+  bool get porMeses => meses != null;
+
+  /// Los días desde el primero con algún dato: los de antes de que empezara
+  /// el estudio no son huecos, es que todavía no se miraba.
+  List<DiaEstudio> get diasDelEstudio {
+    final i = dias.indexWhere((d) => d.n > 0 || d.tmax != null || d.lluvia != null);
+    return i <= 0 ? dias : dias.sublist(i);
+  }
+
+  /// Los meses con algún dato, por lo mismo.
+  List<MesEstudio> get mesesDelEstudio {
+    final m = meses ?? const <MesEstudio>[];
+    final i = m.indexWhere((x) => x.conDatos);
+    return i < 0 ? const [] : m.sublist(i);
+  }
 
   /// Anomalía media del período; como el servidor, con 3 días o más.
   double? get anomaliaMedia {
@@ -529,6 +622,9 @@ class ResumenEstudio {
           for (final t in json['turnos'] as List) ?TurnoEstudio.fromJson(t),
       ],
       cielo: CieloEstudio.fromJson(json['cielo']),
+      meses: json['meses'] is List
+          ? [for (final m in json['meses'] as List) ?MesEstudio.fromJson(m)]
+          : null,
     );
   }
 }

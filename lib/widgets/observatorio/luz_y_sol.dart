@@ -128,8 +128,11 @@ class LuzYSolPainter extends CustomPainter {
     }
 
     final ancho = (size.width - _izq) / sol.length;
-    final barra = math.min(18.0, ancho * 0.6);
-    const r = Radius.circular(4);
+    // Con meses de días las barras se juntan en un área: sin hueco ni esquinas.
+    final denso = sol.length > 31;
+    final barra = denso ? ancho : math.min(18.0, ancho * 0.6);
+    final r = Radius.circular(denso ? 0 : 4);
+    final etiquetas = etiquetasDias([for (final s in sol) s.fecha]);
     for (var i = 0; i < sol.length; i++) {
       final cx = _izq + ancho * (i + 0.5);
       final luz = sol[i].horasLuz;
@@ -150,10 +153,7 @@ class LuzYSolPainter extends CustomPainter {
           Paint()..color = kColorSol,
         );
       }
-      if (sol.length <= 16 || i.isEven) {
-        final f = sol[i].fecha;
-        _texto(canvas, f.length >= 10 ? f.substring(8, 10) : f, Offset(cx, _yEtiquetas), kTextoTenue, 9.5);
-      }
+      if (etiquetas[i] case final e?) _texto(canvas, e, Offset(cx, _yEtiquetas), kTextoTenue, 9.5);
     }
 
     // La duración del último día, sobre su pista.
