@@ -654,7 +654,7 @@ responde `404`.
 | `POST /api/favoritos/{favorito}/estudio` | Contratar · `{success, saldo, estudio}` · throttle 10/min |
 | `POST /api/estudios/{estudio}/renovar` | Renovar (desde 30 días antes de vencer) · `{success, saldo, estudio}` · throttle 10/min |
 | `GET /api/estudios/{estudio}` | `{success, estudio: Estudio + {lat, lon, primera_captura, ultima_captura}}` |
-| `GET /api/estudios/{estudio}/resumen` | Los últimos `dias_ventana` (14) días, como el detalle web: `{success, dias_ventana, hay_clima, cobertura: {n, total, pct}, normal: {desde, hasta} \| null, kpis: {max: {v, fecha} \| null, min, lluvia: {mm, dias, aprox} \| null, presion: {delta, dir: sube\|baja\|estable, hpa} \| null}, resumen (texto listo), dias: [{fecha, n, tmax, tmin, lluvia, lluvia_aprox, pr, normal: [tmin, tmax] \| null, anomalia}]}` |
+| `GET /api/estudios/{estudio}/resumen?dias=14\|30\|90\|365` | Los últimos `dias_ventana` días (14 por defecto; otro valor da 422): `{success, dias_ventana, hay_clima, cobertura: {n, total, pct}, normal: {desde, hasta} \| null, kpis: {max: {v, fecha} \| null, min, lluvia: {mm, dias, aprox, incompleta, normal, pct} \| null, presion: {delta, dir: sube\|baja\|estable, hpa} \| null}, resumen (texto listo), umbral_lluvia, dias: [Dia], rosa: {total, calma, sectores: [{rumbo, grados, debil, moderado, fuerte, temporal}]}, turnos: [Turno] \| null, meses: [Mes] \| null}` (ver abajo) |
 | `GET /api/estudios/{estudio}/capturas?desde&hasta&por_pagina` | `{success, capturas: [{fecha_local, turno, capturado_utc, hora_local, estacion, punto_rocio, clima \| null, astro}], paginacion: {pagina, por_pagina, total, ultima_pagina}}` (máx. 200 por página, más reciente primero) |
 | `POST /api/estudios/{estudio}/exportar/{csv\|json}` | El archivo como descarga; cobra por descarga · throttle 6/min |
 
@@ -672,9 +672,47 @@ responde `404`.
 - `astro`: `{tz, off, cuerpos: {clave: {lon, sg, az, alt, sh, r, v}}, sol:
   {sal, pue, cul}, luna: {sal, pue, cul, fase, ilum}}`. Desde nov-2026 las
   capturas nuevas también traen `pluto` y `chiron` en `cuerpos`.
-- La normal climatológica (`dias[].normal`, `anomalia`) la calcula un proceso
-  del servidor cada hora. Para un lugar recién estudiado puede tardar en
-  llegar: mientras, es `null`.
+- La normal climatológica (`dias[].normal`, `normal_p`, `lluvia_normal`,
+  `anomalia`) es la de 1991–2020 (período de referencia de la OMM, reanálisis
+  ERA5 de Open-Meteo). La calcula un proceso del servidor cada hora; para un
+  lugar recién estudiado puede tardar en llegar y, mientras, es `null`. Un
+  lugar con la normal vieja de 10 años trae `normal.desde` distinto de 1991,
+  sin `normal_p` ni `lluvia_normal`, hasta que se rehace.
+- **Registro diario.** Cada día terminado (desde las 06 h locales del día
+  siguiente) el servidor guarda la máxima y la mínima **reales** de las 24
+  horas, con su hora, más lluvia, ráfaga máxima, horas de sol y
+  evapotranspiración. Las 4 capturas son fotos: no ven el pico de la tarde ni
+  el mínimo del amanecer.
+- `Dia`: `{fecha, n (fotos con clima), extremos: dia | turnos | null, tmax,
+  tmax_hora, tmin, tmin_hora, lluvia, lluvia_aprox, lluvia_incompleta,
+  lluvia_normal, lluvia_prob, pr, normal: [tmax, tmin] | null, normal_p:
+  {x10, x90, n10, n90} | null, anomalia, clase: calido | fresco | normal |
+  null, extremo_max, extremo_min: alto | bajo | normal | null, uv, rafaga,
+  sol_horas, et0}`.
+  - `extremos: dia` = del registro diario; `turnos` = de las fotos (días
+    viejos o de hoy), solo orientativo.
+  - `clase` con `extremos: dia` y `normal_p`: una máxima o mínima sobre el
+    p90 (o bajo el p10) de esa fecha es inusual (pasa 1 de cada 10 años), y
+    lo dicen `extremo_max` / `extremo_min`. Sin eso, `clase` sale de la
+    anomalía (±1 °C) y los `extremo_*` van `null`.
+  - Lluvia: un **día de lluvia** tiene `umbral_lluvia` (1 mm) o más; menos es
+    llovizna. `lluvia_incompleta`: a un día ya terminado sin registro le
+    faltaron fotos. `lluvia_normal` es la media de esa fecha (mm) y
+    `lluvia_prob` la probabilidad de un día de lluvia. `kpis.lluvia.normal`
+    suma la normal de los mismos días con dato; `pct` es `null` si esa normal
+    es menor de 1 mm.
+  - `uv`: máximo del día (pronóstico). `sol_horas`, `et0` y `rafaga` del
+    registro (sin registro, `rafaga` es la mayor de las fotos).
+- `rosa`: fotos del período por rumbo de donde viene el viento (8 sectores)
+  y clase de Beaufort: `debil` < 20 km/h, `moderado` 20–38, `fuerte` 39–61,
+  `temporal` 62 o más. `calma` (< 2 km/h) va aparte.
+- `turnos` (solo con 14 y 30 días): un elemento por turno de la ventana,
+  `{fecha, turno, hora, futuro, t, st, h, n, vv, vd, vr, p6, pr, wmo, dia,
+  td}`, con `null` donde no hubo foto. No se interpola.
+- `meses` (solo con 90 y 365 días), para el climograma: `{mes, etiqueta, dias,
+  dias_con_dato, tmax, tmin, normal: [tmax, tmin] | null, anomalia, lluvia,
+  dias_lluvia, lluvia_normal, calidos, frescos}`.
+- La exportación JSON trae además `dias`: el registro diario completo.
 
 ## Oráculo
 
