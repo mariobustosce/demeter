@@ -32,15 +32,10 @@ const Map<String, ({String icono, String nombre})> _estaciones = {
   'invierno': (icono: '❄️', nombre: 'Invierno'),
 };
 
-// Columnas del panel de astros: Sol, Luna, los 7 planetas, Plutón y Quirón.
-const List<(String, String)> _astros = [
-  ('sun', '☉'), ('moon', '☽'), ('mercury', '☿'), ('venus', '♀'), ('mars', '♂'),
-  ('jupiter', '♃'), ('saturn', '♄'), ('uranus', '♅'), ('neptune', '♆'),
-  ('pluto', '♇'), ('chiron', '⚷'),
-];
-
-/// Detalle de un Estudio del cielo: cabecera, resumen de 14 días, capturas
-/// y astros por captura. Uno en pausa o huérfano se lee igual.
+/// Detalle de un Estudio del cielo: cabecera, el resumen de la ventana
+/// elegida (14 días a un año), el cielo del lugar y el día a día con sus
+/// fotos. Los signos y las retrogradaciones se leen en el Firmamento.
+/// Uno en pausa o huérfano se lee igual.
 class EstudioDetailScreen extends StatefulWidget {
   const EstudioDetailScreen({
     super.key,
@@ -74,6 +69,9 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
   int _ventana = 14;
   bool _cambiandoVentana = false;
   final List<Captura> _capturas = [];
+
+  /// Los días del día a día que el usuario abrió (`AAAA-MM-DD`).
+  final Set<String> _diasAbiertos = {};
   PaginaCapturas? _pagina;
   String? _error;
   bool _cargandoMas = false;
@@ -90,11 +88,37 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
         backgroundColor: const Color(0xEF0F172A),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text('Descargar $etiqueta', style: const TextStyle(color: kTexto)),
-        content: Text(
-          precio > 0
-              ? 'La descarga $etiqueta cuesta $precio ✨. ¿Descargar?'
-              : 'Se descarga un archivo $etiqueta con todas las capturas. ¿Descargar?',
-          style: const TextStyle(color: kTextoTenue, fontSize: 14),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                precio > 0
+                    ? 'La descarga $etiqueta cuesta $precio ✨. ¿Descargar?'
+                    : 'Se descarga un archivo $etiqueta con todas las capturas. ¿Descargar?',
+                style: const TextStyle(color: kTexto, fontSize: 14),
+              ),
+              const SizedBox(height: 10),
+              _Tenue(formato == 'json'
+                  ? 'Trae las capturas en claves cortas, el registro de 24 h de cada día y la leyenda de las '
+                      'claves dentro del propio archivo.'
+                  : 'Una fila por captura, con columnas con nombre: fecha y turno, el clima de la foto, el Sol, '
+                      'la Luna y la estación. Se abre en cualquier planilla.'),
+              if (formato == 'json')
+                Theme(
+                  data: Theme.of(ctx).copyWith(dividerColor: Colors.transparent),
+                  child: const ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: EdgeInsets.only(bottom: 4),
+                    iconColor: kTextoTenue,
+                    collapsedIconColor: kTextoTenue,
+                    title: Text('Claves del JSON', style: TextStyle(color: kCian, fontSize: 13)),
+                    children: [_Leyenda()],
+                  ),
+                ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -237,12 +261,10 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
                   _selectorVentana(),
                   ..._secciones(_resumen!),
                   _Seccion(
-                    titulo: 'Capturas',
-                    subtitulo: 'en la hora local del lugar',
+                    titulo: 'Día a día',
+                    subtitulo: 'toca un día para ver sus 4 fotos · hora local del lugar',
                     child: _listaCapturas(),
                   ),
-                  _astrosPorCaptura(),
-                  const _Seccion(titulo: 'Claves del JSON', child: _Leyenda()),
                 ],
               ),
             ),
@@ -748,11 +770,13 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
         const SizedBox(height: 8),
         const _Tenue('La altura va de 0° (el horizonte) a 90° (sobre tu cabeza): el puño cerrado con el brazo '
             'estirado tapa unos 10°.'),
+        const SizedBox(height: 6),
+        const _Tenue('El signo de cada astro y sus retrogradaciones se leen en el Firmamento.'),
       ],
     );
   }
 
-  // --- Capturas -----------------------------------------------------------
+  // --- Día a día ----------------------------------------------------------
 
   Widget _listaCapturas() {
     if (_capturas.isEmpty) {
@@ -764,10 +788,13 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
     for (final c in _capturas) {
       dias.putIfAbsent(c.fechaLocal, () => []).add(c);
     }
+    // El registro de 24 h del día, cuando la ventana del resumen lo trae.
+    final registro = {for (final d in _resumen?.dias ?? const <DiaEstudio>[]) d.fecha: d};
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final e in dias.entries) _dia(e.key, e.value..sort((a, b) => (a.horaLocal ?? '').compareTo(b.horaLocal ?? ''))),
+        for (final e in dias.entries)
+          _dia(e.key, e.value..sort((a, b) => (a.horaLocal ?? '').compareTo(b.horaLocal ?? '')), registro[e.key]),
         if (_pagina?.hayMas == true)
           Center(
             child: TextButton(
@@ -781,30 +808,73 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
     );
   }
 
-  Widget _dia(String fecha, List<Captura> turnos) {
+  /// Un día en una fila: el tiempo de la tarde, la máxima y la mínima y la
+  /// lluvia. Al tocarla se abren la estación, el UV y sus 4 fotos.
+  Widget _dia(String fecha, List<Captura> turnos, DiaEstudio? registro) {
+    final abierto = _diasAbiertos.contains(fecha);
     final est = _estaciones[turnos.first.estacion];
-    // El UV es el máximo del día: se lee del turno de día primero, y va una vez.
-    final ordenUv = [...turnos.where((t) => t.turno == 'dia'), ...turnos.where((t) => t.turno != 'dia')];
-    final uv = ordenUv.map((t) => t.clima?.uv).whereType<double>().firstOrNull;
+    // El tiempo y el UV se leen del turno de día primero (el UV va una vez).
+    final ordenDia = [...turnos.where((t) => t.turno == 'dia'), ...turnos.where((t) => t.turno != 'dia')];
+    final uv = ordenDia.map((t) => t.clima?.uv).whereType<double>().firstOrNull;
+    final cielo = ordenDia.map((t) => t.clima).whereType<ClimaCaptura>().where((c) => c.wmo != null).firstOrNull;
+
+    // Máxima y mínima: las del registro de 24 h; si no viene, las de las fotos.
+    final ts = turnos.map((t) => t.clima?.t).whereType<double>().toList();
+    final max = registro?.tmax ?? (ts.isEmpty ? null : ts.reduce((a, b) => a > b ? a : b));
+    final min = registro?.tmin ?? (ts.isEmpty ? null : ts.reduce((a, b) => a < b ? a : b));
+    final lluvia = registro?.lluvia;
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 2,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(_fechaIso(fecha), style: const TextStyle(color: kVioleta, fontWeight: FontWeight.bold, fontSize: 13)),
-              if (est != null)
-                Text('${est.icono} ${est.nombre}', style: const TextStyle(color: kTextoTenue, fontSize: 12)),
-              if (uv != null) Text('UV máx. del día ${_n(uv, 0)}', style: const TextStyle(color: kTextoTenue, fontSize: 12)),
-            ],
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => setState(() => abierto ? _diasAbiertos.remove(fecha) : _diasAbiertos.add(fecha)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 84,
+                    child: Text(_fechaIso(fecha),
+                        style: const TextStyle(color: kVioleta, fontWeight: FontWeight.bold, fontSize: 13)),
+                  ),
+                  Icon(cielo == null ? Icons.remove : iconoWmo(cielo.wmo, deDia: cielo.dia), size: 18, color: kCian),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Wrap(
+                      spacing: 10,
+                      runSpacing: 2,
+                      children: [
+                        _v('${_n(max, 1)}° / ${_n(min, 1)}°', fuerte: true),
+                        if (lluvia != null) _v('${_n(lluvia, 1)} mm'),
+                      ],
+                    ),
+                  ),
+                  Icon(abierto ? Icons.expand_less : Icons.expand_more, size: 20, color: kTextoTenue),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(height: 4),
-          for (final t in turnos) _turno(t),
+          if (abierto) ...[
+            if (est != null || uv != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 2,
+                  children: [
+                    if (est != null)
+                      Text('${est.icono} ${est.nombre}', style: const TextStyle(color: kTextoTenue, fontSize: 12)),
+                    if (uv != null)
+                      Text('UV máx. del día ${_n(uv, 0)}', style: const TextStyle(color: kTextoTenue, fontSize: 12)),
+                  ],
+                ),
+              ),
+            for (final t in turnos) _turno(t),
+          ],
         ],
       ),
     );
@@ -862,82 +932,6 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
           fontWeight: fuerte ? FontWeight.bold : FontWeight.normal,
         ),
       );
-
-  // --- Astros por captura -------------------------------------------------
-
-  Widget _astrosPorCaptura() {
-    // Plutón y Quirón solo si alguna captura los trae.
-    final columnas = [
-      for (final a in _astros)
-        if (!(a.$1 == 'pluto' || a.$1 == 'chiron') || _capturas.any((c) => c.astros.containsKey(a.$1))) a,
-    ];
-    const celda = EdgeInsets.symmetric(horizontal: 6, vertical: 5);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      decoration: _caja,
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          tilePadding: const EdgeInsets.symmetric(horizontal: 16),
-          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          iconColor: kTextoTenue,
-          collapsedIconColor: kTextoTenue,
-          title: const Text('Astros por captura',
-              style: TextStyle(color: kCian, fontWeight: FontWeight.bold, fontSize: 15)),
-          subtitle: const Text('signo y altura sobre el horizonte · atenuado: bajo el horizonte',
-              style: TextStyle(color: kTextoTenue, fontSize: 12)),
-          children: [
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Table(
-                defaultColumnWidth: const IntrinsicColumnWidth(),
-                children: [
-                  TableRow(children: [
-                    const SizedBox.shrink(),
-                    for (final a in columnas)
-                      Padding(
-                        padding: celda,
-                        child: Text(glifoTexto(a.$2),
-                            textAlign: TextAlign.center, style: const TextStyle(color: kTexto, fontSize: 15)),
-                      ),
-                  ]),
-                  for (final c in _capturas)
-                    TableRow(children: [
-                      Padding(
-                        padding: celda,
-                        child: Text('${_fechaIso(c.fechaLocal).substring(0, 5)} ${_turnos[c.turno] ?? c.turno}',
-                            style: const TextStyle(color: kTextoTenue, fontSize: 11)),
-                      ),
-                      for (final a in columnas) Padding(padding: celda, child: _celdaAstro(c.astros[a.$1])),
-                    ]),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _celdaAstro(AstroCaptura? a) {
-    if (a == null) {
-      return const Text('—', textAlign: TextAlign.center, style: TextStyle(color: kTextoTenue, fontSize: 11));
-    }
-    final sig = signoDe(a.signo);
-    final alfa = a.sobreHorizonte ? 1.0 : 0.4;
-    return Text.rich(
-      TextSpan(children: [
-        TextSpan(text: glifoTexto(sig.glifo), style: TextStyle(color: sig.color.withValues(alpha: alfa))),
-        TextSpan(
-          text: ' ${a.altura == null ? '—' : '${a.altura!.round()}°'}',
-          style: TextStyle(color: kTexto.withValues(alpha: alfa)),
-        ),
-        if (a.retrogrado) TextSpan(text: ' ℞', style: TextStyle(color: kColorR.withValues(alpha: alfa))),
-      ]),
-      textAlign: TextAlign.center,
-      style: const TextStyle(fontSize: 11),
-    );
-  }
 }
 
 String _mayus(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
@@ -1148,6 +1142,9 @@ class _Leyenda extends StatelessWidget {
             'sh 1 = sobre el horizonte · r 1 = retrógrado · v velocidad °/día; sal/pue/cul en timestamp UTC'),
         SizedBox(height: 6),
         _Tenue('estacion: estación astronómica del lugar por el Sol y el hemisferio: primavera · verano · otono · invierno'),
+        SizedBox(height: 6),
+        _Tenue('dias, uno por fecha: tmax/tmin °C con su hora · lluvia mm de las 24 h · rafaga km/h · '
+            'sol_horas horas de sol · et0 evapotranspiración mm'),
       ],
     );
   }

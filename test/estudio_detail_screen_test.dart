@@ -355,7 +355,7 @@ void main() {
     expect(find.textContaining('renueva para reanudar'), findsNothing);
 
     expect(find.text('Últimos 14 días: más cálido que lo normal para la época (+1,8 °C), sin lluvia.'), findsOneWidget);
-    expect(find.text('24,5 °C'), findsNWidgets(2)); // KPI y turno de día
+    expect(find.text('24,5 °C'), findsOneWidget); // el KPI; el turno de día va cerrado
     expect(find.text('lun 2 nov · tarde'), findsOneWidget);
     expect(find.text('aprox. 3,2 mm'), findsOneWidget);
     expect(find.text('2 días de lluvia'), findsOneWidget);
@@ -413,6 +413,7 @@ void main() {
     expect(find.textContaining('Saturno\nal NO, alto (53°) · se pone a las 02:45', findRichText: true), findsOneWidget);
     expect(find.text('Más tarde, antes del alba (05:40):'), findsOneWidget);
     expect(find.textContaining('Júpiter\nsale a las 00:49', findRichText: true), findsOneWidget);
+    expect(find.text('El signo de cada astro y sus retrogradaciones se leen en el Firmamento.'), findsOneWidget);
   });
 
   testWidgets('el selector pide el año: el climograma reemplaza a lo de cada día', (tester) async {
@@ -695,13 +696,24 @@ void main() {
     await abrir(tester);
 
     expect(find.textContaining('renueva para reanudar la captura'), findsOneWidget);
+    await tester.tap(find.text('03/11/2026'));
+    await tester.pumpAndSettle();
     expect(find.text('Mañana (07:03)'), findsOneWidget);
   });
 
-  testWidgets('capturas por día y turno; UV una vez y sin clima con guiones', (tester) async {
+  testWidgets('día a día: cerrado muestra el día; al tocarlo, UV una vez y sin clima con guiones', (tester) async {
     await abrir(tester);
 
+    // Cerrado: la máxima y la mínima del registro de 24 h, no las de las fotos.
     expect(find.text('03/11/2026'), findsOneWidget);
+    expect(find.text('24,5° / 9,0°'), findsOneWidget);
+    expect(find.text('Día a día'), findsOneWidget);
+    expect(find.text('Mañana (07:03)'), findsNothing);
+    expect(find.text('🌸 Primavera'), findsNothing);
+
+    await tester.tap(find.text('03/11/2026'));
+    await tester.pumpAndSettle();
+
     expect(find.text('🌸 Primavera'), findsOneWidget);
     // En orden de hora dentro del día.
     final noche = tester.getTopLeft(find.text('Noche (01:00)')).dy;
@@ -721,6 +733,11 @@ void main() {
     expect(find.text('rocío 5,2°'), findsWidgets);
 
     expect(find.text('— sin clima'), findsOneWidget);
+
+    // Se vuelve a cerrar.
+    await tester.tap(find.text('03/11/2026'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mañana (07:03)'), findsNothing);
   });
 
   testWidgets('cargar más pide la página siguiente', (tester) async {
@@ -731,22 +748,17 @@ void main() {
 
     expect(pedidos.last.url.queryParameters['page'], '2');
     expect(find.text('02/11/2026'), findsOneWidget);
+    // Sin máxima ni mínima en el registro: las de las fotos (una sola, a las 19 h).
+    expect(find.text('16,0° / 16,0°'), findsOneWidget);
     expect(find.text('Cargar más'), findsNothing);
   });
 
-  testWidgets('astros por captura, con Plutón si viene', (tester) async {
+  testWidgets('los signos ya no van en el estudio: se leen en el Firmamento', (tester) async {
     await abrir(tester);
 
-    await tester.tap(find.text('Astros por captura'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('♇\u{FE0E}'), findsOneWidget);
-    // Quirón no viene en ninguna captura: sin columna.
-    expect(find.text('⚷\u{FE0E}'), findsNothing);
-    expect(find.textContaining('25°'), findsWidgets);
-    expect(find.textContaining('℞'), findsWidgets);
-    // Plutón falta en las capturas viejas: «—».
-    expect(find.text('—'), findsWidgets);
+    expect(find.text('Astros por captura'), findsNothing);
+    expect(find.text('♇\u{FE0E}'), findsNothing);
+    expect(find.text('Claves del JSON'), findsNothing);
   });
 
   group('exportación', () {
@@ -763,6 +775,9 @@ void main() {
       await tester.tap(find.text('Descargar CSV · 25 ✨'));
       await tester.pumpAndSettle();
       expect(find.text('La descarga CSV cuesta 25 ✨. ¿Descargar?'), findsOneWidget);
+      // Qué trae el archivo; las claves cortas son solo del JSON.
+      expect(find.textContaining('Una fila por captura'), findsOneWidget);
+      expect(find.text('Claves del JSON'), findsNothing);
       await tester.tap(find.widgetWithText(TextButton, 'Descargar'));
       await frames(tester);
 
@@ -794,6 +809,19 @@ void main() {
       expect(compartidos, isEmpty);
       expect(coinBalance.value, 500);
       expect(pedidos.any((r) => r.url.path == '/api/me'), isFalse);
+    });
+
+    testWidgets('el diálogo del JSON trae sus claves, también las de cada día', (tester) async {
+      await abrir(tester);
+
+      await tester.tap(find.text('Descargar JSON · 25 ✨'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('el registro de 24 h de cada día'), findsOneWidget);
+
+      await tester.tap(find.text('Claves del JSON'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('p6 lluvia de las 6 h previas'), findsOneWidget);
+      expect(find.textContaining('tmax/tmin °C con su hora'), findsOneWidget);
     });
 
     testWidgets('cancelar no descarga', (tester) async {
