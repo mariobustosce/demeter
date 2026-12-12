@@ -22,6 +22,24 @@ const kVientoClases = [Color(0xFF1E6B78), Color(0xFF2E9AAA), Color(0xFF6CC9D4), 
 const kVientoNombres = ['débil', 'moderado', 'fuerte', 'temporal'];
 const kVientoRangos = ['menos de 20 km/h', '20 a 38 km/h', '39 a 61 km/h', '62 km/h o más'];
 
+/// Las horas de sol directo, sobre la pista gris de las horas de luz.
+const kColorSol = Color(0xFFF2B33D);
+const kColorPistaLuz = Color(0xFF2A2A33);
+
+/// La calidad de una noche para mirar el cielo: un solo tono (violeta,
+/// nocturno), de apagado (mala) a claro (buena). Rampa ordinal validada sobre
+/// kTarjeta.
+const kNocheMala = Color(0xFF4A4290);
+const kNocheRegular = Color(0xFF7D70D8);
+const kNocheBuena = Color(0xFFC4BBFA);
+
+Color tonoNoche(String? calidad) => switch (calidad) {
+      'buena' => kNocheBuena,
+      'regular' => kNocheRegular,
+      'mala' => kNocheMala,
+      _ => kColorPistaLuz,
+    };
+
 /// Una sola serie en línea (presión, punto de rocío).
 const kColorLinea = Color(0xFF6CC9D4);
 

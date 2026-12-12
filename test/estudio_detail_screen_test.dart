@@ -8,6 +8,10 @@ import 'package:demeter/services/coin_balance.dart';
 import 'package:demeter/services/observatorio_service.dart';
 import 'package:demeter/widgets/observatorio/anomalia_diaria.dart';
 import 'package:demeter/widgets/observatorio/carrera_lluvia.dart';
+import 'package:demeter/widgets/observatorio/esta_noche.dart';
+import 'package:demeter/widgets/observatorio/fase_luna.dart';
+import 'package:demeter/widgets/observatorio/luz_y_sol.dart';
+import 'package:demeter/widgets/observatorio/noches_observar.dart';
 import 'package:demeter/widgets/observatorio/rango_diario.dart';
 import 'package:demeter/widgets/observatorio/rosa_vientos.dart';
 import 'package:demeter/widgets/observatorio/serie_turnos.dart';
@@ -72,10 +76,11 @@ Map<String, dynamic> _resumen({bool conNormal = true}) => {
 
 /// Un día como lo manda el servidor con registro diario y normal 1991–2020.
 Map<String, dynamic> _diaNuevo(String fecha, double tmax, String hmax, double tmin, double anomalia,
-        {String clase = 'normal', String extMax = 'normal', double lluvia = 0, double? uv, double? rafaga}) =>
+        {String clase = 'normal', String extMax = 'normal', double lluvia = 0, double? uv, double? rafaga, double? solHoras}) =>
     {
       'uv': uv,
       'rafaga': rafaga,
+      'sol_horas': solHoras,
       'fecha': fecha,
       'n': 4,
       'extremos': 'dia',
@@ -107,8 +112,8 @@ Map<String, dynamic> _resumenNuevo() => {
       },
       'umbral_lluvia': 1.0,
       'dias': [
-        _diaNuevo('2026-11-01', 22, '14:00', 8, 1.5, uv: 2.4, rafaga: 30),
-        _diaNuevo('2026-11-02', 20, '15:00', 6, -0.5, lluvia: 4.0, uv: 5.6, rafaga: 58),
+        _diaNuevo('2026-11-01', 22, '14:00', 8, 1.5, uv: 2.4, rafaga: 30, solHoras: 10),
+        _diaNuevo('2026-11-02', 20, '15:00', 6, -0.5, lluvia: 4.0, uv: 5.6, rafaga: 58, solHoras: 3),
         _diaNuevo('2026-11-03', 24.5, '15:00', 9, 3.0, clase: 'calido', extMax: 'alto', lluvia: 0.8, uv: 9.2, rafaga: 40),
       ],
       'rosa': {
@@ -136,6 +141,30 @@ Map<String, dynamic> _resumenNuevo() => {
         ].indexed)
           _turnoNuevo(i, pr?.toDouble(), td?.toDouble()),
       ],
+      'cielo': {
+        'sol': [
+          {'fecha': '2026-11-01', 'sal': '06:50', 'pue': '20:30', 'mediodia': '13:40', 'horas_luz': 13.667, 'altura': 71.5},
+          {'fecha': '2026-11-02', 'sal': '06:49', 'pue': '20:31', 'mediodia': '13:40', 'horas_luz': 13.7, 'altura': 71.8},
+          {'fecha': '2026-11-03', 'sal': '06:48', 'pue': '20:32', 'mediodia': '13:40', 'horas_luz': 13.733, 'altura': 72.1},
+        ],
+        'noches': [
+          {'fecha': '2026-11-01', 'desde': '21:55', 'hasta': '05:20', 'oscuridad': 7.42, 'luna_ilum': 0.1,
+            'luna_horas': 0.0, 'luz_luna': 0.0, 'nubes': 10, 'calidad': 'buena'},
+          {'fecha': '2026-11-02', 'desde': '21:56', 'hasta': '05:19', 'oscuridad': 7.38, 'luna_ilum': 0.18,
+            'luna_horas': 1.5, 'luz_luna': 0.04, 'nubes': 90, 'calidad': 'mala'},
+        ],
+        'esta_noche': {
+          'hora': '21:10',
+          'ahora': false,
+          'alba': '05:40',
+          'luna': {'fase': 'Creciente', 'ilum': 22, 'creciente': true, 'arriba': true, 'altura': 30, 'rumbo': 'O',
+            'se_pone': '23:50', 'sale': null},
+          'planetas': [
+            {'clave': 'saturn', 'visible': true, 'altura': 53, 'rumbo': 'NO', 'se_pone': '02:45', 'sale': null},
+            {'clave': 'jupiter', 'visible': false, 'altura': null, 'rumbo': null, 'se_pone': null, 'sale': '00:49'},
+          ],
+        },
+      },
     };
 
 const _nombresTurno = ['noche', 'manana', 'dia', 'tarde'];
@@ -254,7 +283,7 @@ void main() {
   }
 
   Future<void> abrir(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(420, 6000);
+    tester.view.physicalSize = const Size(420, 9000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(
@@ -300,6 +329,84 @@ void main() {
     expect(find.text('Presión'), findsNothing);
     expect(find.text('¿Qué tan húmedo se sintió?'), findsNothing);
     expect(find.text('Radiación UV'), findsNothing);
+    expect(find.text('El Sol'), findsNothing);
+    expect(find.text('Noches para observar'), findsNothing);
+    expect(find.text('Esta noche'), findsNothing);
+  });
+
+  testWidgets('con el servidor nuevo: el Sol, las noches y lo que se ve esta noche', (tester) async {
+    servidorNuevo = true;
+    await abrir(tester);
+
+    expect(find.text('El Sol'), findsOneWidget);
+    expect(
+      find.text('Hoy sale a las 06:48 y se pone a las 20:32: 13 h 44 min de luz. Los días se alargan unos 2 min por '
+          'día. Al mediodía (13:40) el Sol sube a 72° sobre el horizonte: cuanto más alto, más fuerte llega su '
+          'radiación UV.'),
+      findsOneWidget,
+    );
+    expect(find.text('Hubo sol directo el 48 % de las horas de luz: nubes y claros.'), findsOneWidget);
+
+    expect(find.text('Noches para observar'), findsOneWidget);
+    expect(find.text('1 noche buena para mirar el cielo de 2; la mejor, la del 1 al 2 nov.'), findsOneWidget);
+    final noches = tester.getRect(find.byType(NochesObservar).first);
+    await tester.tapAt(Offset(noches.left + noches.width / 4, noches.top + 40));
+    await tester.pump();
+    expect(
+      find.text('Noche del 1 al 2 nov · noche cerrada de 21:55 a 05:20 (7,4 h).\n'
+          'Luna al 10 %, bajo el horizonte · nubes 10 % a la 01 h\n'
+          'Buena para mirar el cielo: despejada y oscura.'),
+      findsOneWidget,
+    );
+
+    expect(find.text('Esta noche'), findsOneWidget);
+    expect(find.text('Al anochecer (21:10), si el cielo está despejado:'), findsOneWidget);
+    expect(find.textContaining('Luna creciente, iluminada 22 %\nal O, a media altura (30°) · se pone a las 23:50',
+        findRichText: true), findsOneWidget);
+    expect(find.textContaining('Saturno\nal NO, alto (53°) · se pone a las 02:45', findRichText: true), findsOneWidget);
+    expect(find.text('Más tarde, antes del alba (05:40):'), findsOneWidget);
+    expect(find.textContaining('Júpiter\nsale a las 00:49', findRichText: true), findsOneWidget);
+  });
+
+  test('el Sol y las noches en palabras: solsticio, polos, meses y fases', () {
+    expect(duracion(13.733), '13 h 44 min');
+    expect(duracion(11.999), '12 h');
+    expect(rangoNoche('2026-11-30'), 'del 30 nov al 1 dic');
+
+    const quieto = [
+      SolDia(fecha: '2026-12-20', sal: '06:29', pue: '20:51', horasLuz: 14.37),
+      SolDia(fecha: '2026-12-21', sal: '06:29', pue: '20:51', horasLuz: 14.371),
+    ];
+    expect(lecturaSol(quieto), contains('casi no cambia: estamos cerca de un solsticio'));
+    expect(lecturaSol(const [SolDia(fecha: '2026-06-21', horasLuz: 24, altura: 35)]), startsWith('Sol de medianoche'));
+    expect(lecturaSol(const [SolDia(fecha: '2026-12-21', horasLuz: 0, altura: -1.6)]), 'Noche polar: hoy el Sol no sale.');
+    expect(lecturaInsolacion(quieto, const []), isNull);
+
+    // La Luna crece si la noche siguiente está más iluminada.
+    const lunas = [NocheEstudio(fecha: 'a', lunaIlum: 0.9), NocheEstudio(fecha: 'b', lunaIlum: 0.8)];
+    expect(lunaCreciente(lunas, 0), isFalse);
+    expect(lunaCreciente(lunas, 1), isFalse);
+    expect(detalleNoche(const NocheEstudio(fecha: '2026-06-21')), contains('no hubo noche cerrada'));
+    expect(lecturaNoches(const [NocheEstudio(fecha: '2026-11-01', oscuridad: 8, lunaIlum: 0.5)]),
+        startsWith('Todavía no hay nubes medidas'));
+
+    expect(alturaEnPalabras(8), 'bajo, cerca del horizonte');
+    expect(alturaEnPalabras(80), 'casi sobre tu cabeza');
+    expect(nombreFase('Luna llena'), 'Luna llena');
+    expect(nombreFase('Cuarto menguante'), 'Luna cuarto menguante');
+  });
+
+  testWidgets('la Luna se ilumina del lado que corresponde al hemisferio', (tester) async {
+    Future<RenderObject> pintar(bool sur) async {
+      await tester.pumpWidget(Center(child: FaseLuna(ilum: 0.3, creciente: true, sur: sur, radio: 20)));
+      return tester.renderObject(find.descendant(of: find.byType(FaseLuna), matching: find.byType(CustomPaint)));
+    }
+
+    // Una creciente al 30 % (disco de 40 px, centro en 20,20): la luz va a la
+    // derecha en el norte y a la izquierda en el sur.
+    const derecha = Offset(36, 20), izquierda = Offset(4, 20);
+    expect(await pintar(false), paints..circle()..path(includes: [derecha], excludes: [izquierda]));
+    expect(await pintar(true), paints..circle()..path(includes: [izquierda], excludes: [derecha]));
   });
 
   testWidgets('con el servidor nuevo: viento, presión, humedad y UV con palabras', (tester) async {

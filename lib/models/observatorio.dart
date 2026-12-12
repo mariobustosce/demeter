@@ -13,6 +13,7 @@ class Estudio {
     this.capturas = 0,
     this.primeraCaptura,
     this.ultimaCaptura,
+    this.lat,
   });
 
   final int id;
@@ -31,6 +32,9 @@ class Estudio {
   final String? primeraCaptura;
   final String? ultimaCaptura;
 
+  /// Solo en `GET /api/estudios/{id}`: dice el hemisferio (cómo se ve la Luna).
+  final double? lat;
+
   static Estudio? fromJson(Object? json) {
     if (json is! Map) return null;
     final id = _i(json['id']);
@@ -45,6 +49,7 @@ class Estudio {
       capturas: _i(json['capturas']) ?? 0,
       primeraCaptura: json['primera_captura'] is String ? json['primera_captura'] as String : null,
       ultimaCaptura: json['ultima_captura'] is String ? json['ultima_captura'] as String : null,
+      lat: _d(json['lat']),
     );
   }
 }

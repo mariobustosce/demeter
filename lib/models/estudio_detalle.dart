@@ -27,6 +27,7 @@ class DiaEstudio {
     this.extremoMin,
     this.uv,
     this.rafaga,
+    this.solHoras,
   });
 
   /// `AAAA-MM-DD`.
@@ -68,6 +69,9 @@ class DiaEstudio {
 
   /// Ráfaga máxima (km/h): del registro diario o, sin él, la mayor de las fotos.
   final double? rafaga;
+
+  /// Horas de sol directo (insolación, como la mide la OMM), del registro diario.
+  final double? solHoras;
 
   bool get conDatos => tmax != null && tmin != null;
 
@@ -114,6 +118,192 @@ class DiaEstudio {
       extremoMin: _s(json['extremo_min']),
       uv: _d(json['uv']),
       rafaga: _d(json['rafaga']),
+      solHoras: _d(json['sol_horas']),
+    );
+  }
+}
+
+/// El Sol de un día (`cielo.sol[]`): horas locales `HH:MM`.
+@immutable
+class SolDia {
+  const SolDia({required this.fecha, this.sal, this.pue, this.mediodia, this.horasLuz = 0, this.altura});
+
+  final String fecha;
+
+  /// `null` con sol de medianoche o noche polar.
+  final String? sal;
+  final String? pue;
+  final String? mediodia;
+
+  /// De la salida a la puesta civiles.
+  final double horasLuz;
+
+  /// Altura del Sol al mediodía (°).
+  final double? altura;
+
+  static SolDia? fromJson(Object? json) {
+    if (json is! Map || json['fecha'] is! String) return null;
+    return SolDia(
+      fecha: json['fecha'] as String,
+      sal: _s(json['sal']),
+      pue: _s(json['pue']),
+      mediodia: _s(json['mediodia']),
+      horasLuz: _d(json['horas_luz']) ?? 0,
+      altura: _d(json['altura']),
+    );
+  }
+}
+
+/// Una noche pasada (`cielo.noches[]`): la que empieza en `fecha`.
+@immutable
+class NocheEstudio {
+  const NocheEstudio({
+    required this.fecha,
+    this.desde,
+    this.hasta,
+    this.oscuridad = 0,
+    this.lunaIlum,
+    this.lunaHoras,
+    this.luzLuna,
+    this.nubes,
+    this.calidad,
+  });
+
+  final String fecha;
+
+  /// La noche cerrada (Sol bajo −18°).
+  final String? desde;
+  final String? hasta;
+  final double oscuridad;
+
+  /// Fracción iluminada (0–1).
+  final double? lunaIlum;
+
+  /// Horas de la noche cerrada con la Luna arriba.
+  final double? lunaHoras;
+
+  /// 0 cielo oscuro, 1 Luna llena toda la noche.
+  final double? luzLuna;
+
+  /// Nubosidad (%) de la foto de la 01 h.
+  final double? nubes;
+
+  /// `buena`, `regular`, `mala` o `null` sin nubes medidas.
+  final String? calidad;
+
+  static NocheEstudio? fromJson(Object? json) {
+    if (json is! Map || json['fecha'] is! String) return null;
+    return NocheEstudio(
+      fecha: json['fecha'] as String,
+      desde: _s(json['desde']),
+      hasta: _s(json['hasta']),
+      oscuridad: _d(json['oscuridad']) ?? 0,
+      lunaIlum: _d(json['luna_ilum']),
+      lunaHoras: _d(json['luna_horas']),
+      luzLuna: _d(json['luz_luna']),
+      nubes: _d(json['nubes']),
+      calidad: _s(json['calidad']),
+    );
+  }
+}
+
+/// Un cuerpo de esta noche: arriba (`visible`, con altura y rumbo) o por salir.
+@immutable
+class AstroEstaNoche {
+  const AstroEstaNoche({
+    required this.clave,
+    this.visible = false,
+    this.altura,
+    this.rumbo,
+    this.sePone,
+    this.sale,
+  });
+
+  final String clave;
+  final bool visible;
+  final int? altura;
+  final String? rumbo;
+  final String? sePone;
+  final String? sale;
+
+  static AstroEstaNoche fromMap(String clave, Map json) => AstroEstaNoche(
+        clave: clave,
+        visible: json['visible'] == true || json['arriba'] == true,
+        altura: _i(json['altura']),
+        rumbo: _s(json['rumbo']),
+        sePone: _s(json['se_pone']),
+        sale: _s(json['sale']),
+      );
+}
+
+/// `cielo.esta_noche`.
+@immutable
+class EstaNoche {
+  const EstaNoche({
+    required this.hora,
+    this.ahora = false,
+    this.alba,
+    required this.luna,
+    this.lunaFase = '',
+    this.lunaIlum = 0,
+    this.lunaCreciente = true,
+    this.planetas = const [],
+  });
+
+  /// Ahora si ya está oscuro; si no, cuando termina el crepúsculo náutico.
+  final String hora;
+  final bool ahora;
+  final String? alba;
+  final AstroEstaNoche luna;
+  final String lunaFase;
+
+  /// % iluminado.
+  final int lunaIlum;
+  final bool lunaCreciente;
+  final List<AstroEstaNoche> planetas;
+
+  static EstaNoche? fromJson(Object? json) {
+    if (json is! Map || json['hora'] is! String || json['luna'] is! Map) return null;
+    final luna = json['luna'] as Map;
+    return EstaNoche(
+      hora: json['hora'] as String,
+      ahora: json['ahora'] == true,
+      alba: _s(json['alba']),
+      luna: AstroEstaNoche.fromMap('moon', luna),
+      lunaFase: _s(luna['fase']) ?? '',
+      lunaIlum: _i(luna['ilum']) ?? 0,
+      lunaCreciente: luna['creciente'] != false,
+      planetas: [
+        if (json['planetas'] is List)
+          for (final p in json['planetas'] as List)
+            if (p is Map && p['clave'] is String) AstroEstaNoche.fromMap(p['clave'] as String, p),
+      ],
+    );
+  }
+}
+
+/// `cielo`: el Sol de cada día, las noches pasadas y esta noche.
+@immutable
+class CieloEstudio {
+  const CieloEstudio({this.sol = const [], this.noches, this.estaNoche});
+
+  final List<SolDia> sol;
+
+  /// Solo con 14 y 30 días.
+  final List<NocheEstudio>? noches;
+  final EstaNoche? estaNoche;
+
+  static CieloEstudio? fromJson(Object? json) {
+    if (json is! Map) return null;
+    return CieloEstudio(
+      sol: [
+        if (json['sol'] is List)
+          for (final s in json['sol'] as List) ?SolDia.fromJson(s),
+      ],
+      noches: json['noches'] is List
+          ? [for (final n in json['noches'] as List) ?NocheEstudio.fromJson(n)]
+          : null,
+      estaNoche: EstaNoche.fromJson(json['esta_noche']),
     );
   }
 }
@@ -246,6 +436,7 @@ class ResumenEstudio {
     this.dias = const [],
     this.rosa,
     this.turnos = const [],
+    this.cielo,
   });
 
   final int diasVentana;
@@ -279,6 +470,9 @@ class ResumenEstudio {
 
   /// Las fotos una a una (solo con 14 y 30 días; vacío si no vienen).
   final List<TurnoEstudio> turnos;
+
+  /// `null` en servidores anteriores.
+  final CieloEstudio? cielo;
 
   /// Anomalía media del período; como el servidor, con 3 días o más.
   double? get anomaliaMedia {
@@ -334,6 +528,7 @@ class ResumenEstudio {
         if (json['turnos'] is List)
           for (final t in json['turnos'] as List) ?TurnoEstudio.fromJson(t),
       ],
+      cielo: CieloEstudio.fromJson(json['cielo']),
     );
   }
 }

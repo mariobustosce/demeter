@@ -8,6 +8,9 @@ import '../services/observatorio_service.dart';
 import '../widgets/firmamento/tablas.dart';
 import '../widgets/observatorio/anomalia_diaria.dart';
 import '../widgets/observatorio/carrera_lluvia.dart';
+import '../widgets/observatorio/esta_noche.dart';
+import '../widgets/observatorio/luz_y_sol.dart';
+import '../widgets/observatorio/noches_observar.dart';
 import '../widgets/observatorio/rango_diario.dart';
 import '../widgets/observatorio/rosa_vientos.dart';
 import '../widgets/observatorio/serie_turnos.dart';
@@ -266,6 +269,24 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
                       titulo: 'Radiación UV',
                       subtitulo: 'el máximo previsto de cada día, con las nubes del pronóstico',
                       child: _uv(_resumen!.dias),
+                    ),
+                  if (_resumen!.cielo?.sol case final sol? when sol.isNotEmpty)
+                    _Seccion(
+                      titulo: 'El Sol',
+                      subtitulo: 'las horas de luz de cada día y cuántas tuvieron sol directo',
+                      child: _sol(sol, _resumen!.dias),
+                    ),
+                  if (_resumen!.cielo?.noches case final noches? when noches.isNotEmpty)
+                    _Seccion(
+                      titulo: 'Noches para observar',
+                      subtitulo: 'las nubes y la Luna de cada noche',
+                      child: _noches(noches),
+                    ),
+                  if (_resumen!.cielo?.estaNoche case final noche?)
+                    _Seccion(
+                      titulo: 'Esta noche',
+                      subtitulo: 'la Luna y los planetas a simple vista',
+                      child: _estaNoche(noche),
                     ),
                   _Seccion(
                     titulo: 'Capturas',
@@ -537,6 +558,76 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
         ),
         const SizedBox(height: 6),
         const _Tenue('Escala y colores de la Organización Mundial de la Salud.'),
+      ],
+    );
+  }
+
+  /// Hemisferio sur: así se dibuja la Luna como se ve desde el lugar.
+  bool get _sur => (_estudio.lat ?? 0) < 0;
+
+  Widget _sol(List<SolDia> sol, List<DiaEstudio> dias) {
+    final insolacion = lecturaInsolacion(sol, dias);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Lectura(lecturaSol(sol)),
+        const SizedBox(height: 8),
+        LuzYSol(sol: sol, dias: dias),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            const _Leyendita(kColorPistaLuz, 'Horas de luz (de la salida a la puesta)'),
+            if (insolacion != null) const _Leyendita(kColorSol, 'Horas de sol directo'),
+          ],
+        ),
+        if (insolacion != null) ...[
+          const SizedBox(height: 6),
+          _Lectura(insolacion),
+        ],
+        const SizedBox(height: 6),
+        _Tenue(insolacion == null
+            ? 'Las horas de sol directo llegan con el registro de cada día terminado.'
+            : 'Hora de sol directo es la de sol fuerte (más de 120 W/m², como la cuenta la OMM): aun despejado '
+                'no llega al 100 %, porque el Sol bajo del amanecer y del atardecer no alcanza.'),
+      ],
+    );
+  }
+
+  Widget _noches(List<NocheEstudio> noches) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Lectura(lecturaNoches(noches)),
+        const SizedBox(height: 10),
+        NochesObservar(noches: noches, sur: _sur),
+        const SizedBox(height: 8),
+        const Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            _Leyendita(kNocheBuena, 'Buena'),
+            _Leyendita(kNocheRegular, 'Regular'),
+            _Leyendita(kNocheMala, 'Mala'),
+          ],
+        ),
+        const SizedBox(height: 6),
+        const _Tenue('Buena: nubes al 25 % o menos (2 octas) y poca Luna. Mala: cielo cubierto (75 % o más) o la '
+            'Luna arriba buena parte de la noche cerrada. Las nubes son las de la foto de la 01 h; un casillero '
+            'vacío es una noche sin esa foto.'),
+      ],
+    );
+  }
+
+  Widget _estaNoche(EstaNoche noche) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        EstaNocheVista(noche: noche, sur: _sur),
+        const SizedBox(height: 8),
+        const _Tenue('La altura va de 0° (el horizonte) a 90° (sobre tu cabeza): el puño cerrado con el brazo '
+            'estirado tapa unos 10°.'),
       ],
     );
   }
@@ -914,7 +1005,8 @@ class _Leyendita extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 4),
-          Text(texto, style: const TextStyle(color: kTextoTenue, fontSize: 11)),
+          // Flexible: en pantallas angostas o con letra grande, el texto baja de línea.
+          Flexible(child: Text(texto, style: const TextStyle(color: kTextoTenue, fontSize: 11))),
         ],
       );
 }

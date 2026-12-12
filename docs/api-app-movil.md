@@ -654,7 +654,7 @@ responde `404`.
 | `POST /api/favoritos/{favorito}/estudio` | Contratar · `{success, saldo, estudio}` · throttle 10/min |
 | `POST /api/estudios/{estudio}/renovar` | Renovar (desde 30 días antes de vencer) · `{success, saldo, estudio}` · throttle 10/min |
 | `GET /api/estudios/{estudio}` | `{success, estudio: Estudio + {lat, lon, primera_captura, ultima_captura}}` |
-| `GET /api/estudios/{estudio}/resumen?dias=14\|30\|90\|365` | Los últimos `dias_ventana` días (14 por defecto; otro valor da 422): `{success, dias_ventana, hay_clima, cobertura: {n, total, pct}, normal: {desde, hasta} \| null, kpis: {max: {v, fecha} \| null, min, lluvia: {mm, dias, aprox, incompleta, normal, pct} \| null, presion: {delta, dir: sube\|baja\|estable, hpa} \| null}, resumen (texto listo), umbral_lluvia, dias: [Dia], rosa: {total, calma, sectores: [{rumbo, grados, debil, moderado, fuerte, temporal}]}, turnos: [Turno] \| null, meses: [Mes] \| null}` (ver abajo) |
+| `GET /api/estudios/{estudio}/resumen?dias=14\|30\|90\|365` | Los últimos `dias_ventana` días (14 por defecto; otro valor da 422): `{success, dias_ventana, hay_clima, cobertura: {n, total, pct}, normal: {desde, hasta} \| null, kpis: {max: {v, fecha} \| null, min, lluvia: {mm, dias, aprox, incompleta, normal, pct} \| null, presion: {delta, dir: sube\|baja\|estable, hpa} \| null}, resumen (texto listo), umbral_lluvia, dias: [Dia], rosa: {total, calma, sectores: [{rumbo, grados, debil, moderado, fuerte, temporal}]}, turnos: [Turno] \| null, meses: [Mes] \| null, cielo: {sol: [Sol], noches: [Noche] \| null, esta_noche: EstaNoche}}` (ver abajo) |
 | `GET /api/estudios/{estudio}/capturas?desde&hasta&por_pagina` | `{success, capturas: [{fecha_local, turno, capturado_utc, hora_local, estacion, punto_rocio, clima \| null, astro}], paginacion: {pagina, por_pagina, total, ultima_pagina}}` (máx. 200 por página, más reciente primero) |
 | `POST /api/estudios/{estudio}/exportar/{csv\|json}` | El archivo como descarga; cobra por descarga · throttle 6/min |
 
@@ -712,6 +712,31 @@ responde `404`.
 - `meses` (solo con 90 y 365 días), para el climograma: `{mes, etiqueta, dias,
   dias_con_dato, tmax, tmin, normal: [tmax, tmin] | null, anomalia, lluvia,
   dias_lluvia, lluvia_normal, calidos, frescos}`.
+- `cielo`, del motor astronómico propio (sin red); las horas son locales del
+  lugar, `HH:MM`:
+  - `sol`: uno por día de la ventana, `{fecha, sal, pue, mediodia, horas_luz,
+    altura}`. Salida y puesta civiles (borde superior del Sol con refracción,
+    −0,833°), como las de un servicio meteorológico; `null` con sol de
+    medianoche o noche polar (`horas_luz` 24 o 0). `altura`: la del Sol al
+    mediodía, en grados (negativa si no sale).
+  - `noches` (solo con 14 y 30 días; la de hoy no, es `esta_noche`): `{fecha,
+    desde, hasta, oscuridad, luna_ilum, luna_horas, luz_luna, nubes,
+    calidad}`. La noche de `fecha` va de `desde` (fin del crepúsculo
+    astronómico, Sol a −18°) a `hasta` (el alba del día siguiente);
+    `oscuridad` son esas horas (0 en las noches blancas). `luz_luna` = fracción
+    iluminada × fracción de la noche cerrada con la Luna arriba (0 cielo
+    oscuro, 1 Luna llena toda la noche). `nubes`: nubosidad (%) de la foto de
+    la 01 h del día siguiente, o `null`. `calidad`: `buena` (nubes ≤ 25 % y
+    `luz_luna` ≤ 0,25), `mala` (nubes ≥ 75 % o `luz_luna` ≥ 0,6), `regular`,
+    o `null` sin nubes medidas.
+  - `esta_noche`: `{hora, ahora, alba, luna: {fase, ilum (%), creciente,
+    arriba, altura, rumbo, se_pone, sale}, planetas: [{clave, visible, altura,
+    rumbo, se_pone, sale}]}`. `hora`: ahora si ya está oscuro (`ahora: true`);
+    si no, el fin del crepúsculo náutico (Sol a −12°). `alba`: el del
+    crepúsculo náutico de la mañana. Planetas a simple vista (Mercurio,
+    Venus, Marte, Júpiter y Saturno): los que están a 5° o más (`visible`,
+    del más alto al más bajo) y los que salen al menos media hora antes del
+    alba (`sale`). `rumbo` en 8 puntos (N, NE, E, SE, S, SO, O, NO).
 - La exportación JSON trae además `dias`: el registro diario completo.
 
 ## Oráculo
