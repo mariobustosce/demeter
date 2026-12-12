@@ -25,6 +25,8 @@ class DiaEstudio {
     this.clase,
     this.extremoMax,
     this.extremoMin,
+    this.uv,
+    this.rafaga,
   });
 
   /// `AAAA-MM-DD`.
@@ -60,6 +62,12 @@ class DiaEstudio {
   /// `alto` / `bajo` / `normal` contra los percentiles 10 y 90 de la fecha.
   final String? extremoMax;
   final String? extremoMin;
+
+  /// Índice UV máximo previsto para el día.
+  final double? uv;
+
+  /// Ráfaga máxima (km/h): del registro diario o, sin él, la mayor de las fotos.
+  final double? rafaga;
 
   bool get conDatos => tmax != null && tmin != null;
 
@@ -104,6 +112,117 @@ class DiaEstudio {
       },
       extremoMax: _s(json['extremo_max']),
       extremoMin: _s(json['extremo_min']),
+      uv: _d(json['uv']),
+      rafaga: _d(json['rafaga']),
+    );
+  }
+}
+
+/// Un rumbo de la rosa: fotos por clase de Beaufort.
+@immutable
+class SectorViento {
+  const SectorViento({
+    required this.rumbo,
+    required this.grados,
+    this.debil = 0,
+    this.moderado = 0,
+    this.fuerte = 0,
+    this.temporal = 0,
+  });
+
+  /// `N`, `NE`… de donde viene el viento.
+  final String rumbo;
+  final double grados;
+
+  /// < 20 km/h · 20–38 · 39–61 · 62 o más.
+  final int debil;
+  final int moderado;
+  final int fuerte;
+  final int temporal;
+
+  int get total => debil + moderado + fuerte + temporal;
+
+  /// Las cuatro clases, de la más débil a la más fuerte.
+  List<int> get porClase => [debil, moderado, fuerte, temporal];
+}
+
+/// `rosa`: las fotos del período por rumbo y fuerza; `calma` (< 2 km/h) aparte.
+@immutable
+class RosaViento {
+  const RosaViento({this.total = 0, this.calma = 0, this.sectores = const []});
+
+  final int total;
+  final int calma;
+  final List<SectorViento> sectores;
+
+  static RosaViento? fromJson(Object? json) {
+    if (json is! Map || json['sectores'] is! List) return null;
+    return RosaViento(
+      total: _i(json['total']) ?? 0,
+      calma: _i(json['calma']) ?? 0,
+      sectores: [
+        for (final s in json['sectores'] as List)
+          if (s is Map)
+            SectorViento(
+              rumbo: _s(s['rumbo']) ?? '',
+              grados: _d(s['grados']) ?? 0,
+              debil: _i(s['debil']) ?? 0,
+              moderado: _i(s['moderado']) ?? 0,
+              fuerte: _i(s['fuerte']) ?? 0,
+              temporal: _i(s['temporal']) ?? 0,
+            ),
+      ],
+    );
+  }
+}
+
+/// Un turno de la ventana (`turnos[]`): la foto, o `null` en cada valor si
+/// no la hubo. No se interpola.
+@immutable
+class TurnoEstudio {
+  const TurnoEstudio({
+    required this.fecha,
+    required this.turno,
+    this.hora,
+    this.futuro = false,
+    this.t,
+    this.h,
+    this.vv,
+    this.vr,
+    this.pr,
+    this.td,
+  });
+
+  final String fecha;
+  final String turno;
+  final String? hora;
+
+  /// Todavía no llega (los turnos de hoy que faltan).
+  final bool futuro;
+  final double? t;
+  final double? h;
+  final double? vv;
+  final double? vr;
+
+  /// Presión a nivel del mar (hPa).
+  final double? pr;
+
+  /// Punto de rocío (°C).
+  final double? td;
+
+  static TurnoEstudio? fromJson(Object? json) {
+    if (json is! Map || json['fecha'] is! String) return null;
+    return TurnoEstudio(
+      fecha: json['fecha'] as String,
+      turno: _s(json['turno']) ?? '',
+      hora: _s(json['hora']),
+      futuro: json['futuro'] == true,
+      t: _d(json['t']),
+      h: _d(json['h']),
+      vv: _d(json['vv']),
+      vr: _d(json['vr']),
+      pr: _d(json['pr']),
+      td: _d(json['td']),
     );
   }
 }
@@ -125,6 +244,8 @@ class ResumenEstudio {
     this.resumen = '',
     this.umbralLluvia = 1.0,
     this.dias = const [],
+    this.rosa,
+    this.turnos = const [],
   });
 
   final int diasVentana;
@@ -152,6 +273,12 @@ class ResumenEstudio {
   /// Texto listo del servidor: se muestra tal cual.
   final String resumen;
   final List<DiaEstudio> dias;
+
+  /// `null` en servidores anteriores.
+  final RosaViento? rosa;
+
+  /// Las fotos una a una (solo con 14 y 30 días; vacío si no vienen).
+  final List<TurnoEstudio> turnos;
 
   /// Anomalía media del período; como el servidor, con 3 días o más.
   double? get anomaliaMedia {
@@ -201,6 +328,11 @@ class ResumenEstudio {
       dias: [
         if (json['dias'] is List)
           for (final d in json['dias'] as List) ?DiaEstudio.fromJson(d),
+      ],
+      rosa: RosaViento.fromJson(json['rosa']),
+      turnos: [
+        if (json['turnos'] is List)
+          for (final t in json['turnos'] as List) ?TurnoEstudio.fromJson(t),
       ],
     );
   }

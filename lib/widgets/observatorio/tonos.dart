@@ -15,6 +15,36 @@ const kTonoNormal = Color(0xFF7C8699);
 const kColorLluvia = Color(0xFF3D8FE0);
 const kColorLluviaNormal = Color(0xFFC8CDD6);
 
+/// Fuerza del viento: un solo tono, de tenue (débil) a claro (temporal).
+/// Rampa ordinal validada sobre kTarjeta (luminosidad monótona, pasos
+/// visibles); el paso más tenue aún se despega del fondo.
+const kVientoClases = [Color(0xFF1E6B78), Color(0xFF2E9AAA), Color(0xFF6CC9D4), Color(0xFFC2EEF2)];
+const kVientoNombres = ['débil', 'moderado', 'fuerte', 'temporal'];
+const kVientoRangos = ['menos de 20 km/h', '20 a 38 km/h', '39 a 61 km/h', '62 km/h o más'];
+
+/// Una sola serie en línea (presión, punto de rocío).
+const kColorLinea = Color(0xFF6CC9D4);
+
+/// Una categoría del índice UV de la OMS: hasta dónde llega, nombre, color y
+/// el consejo de la OMS.
+typedef CategoriaUv = ({double hasta, String nombre, Color color, String consejo});
+
+/// La escala de la OMS con sus colores de siempre, aclarados para el fondo
+/// oscuro: rojo y naranja se separan también con daltonismo. El amarillo
+/// queda más claro que el resto por naturaleza de la escala; por eso cada
+/// barra va con su categoría escrita.
+const List<CategoriaUv> kCategoriasUv = [
+  (hasta: 3, nombre: 'bajo', color: Color(0xFF3FA34D), consejo: 'no hace falta protegerse'),
+  (hasta: 6, nombre: 'moderado', color: Color(0xFFEFD33A), consejo: 'sombra al mediodía, sombrero y protector'),
+  (hasta: 8, nombre: 'alto', color: Color(0xFFEE7F22), consejo: 'protección necesaria; evitar el sol del mediodía'),
+  (hasta: 11, nombre: 'muy alto', color: Color(0xFFDA2F45), consejo: 'protección extra; evitar salir al mediodía'),
+  (hasta: double.infinity, nombre: 'extremo', color: Color(0xFF9B6BDF), consejo: 'evitar el sol del mediodía'),
+];
+
+/// La categoría de un índice UV: bajo hasta 2, moderado 3–5, alto 6–7, muy
+/// alto 8–10 y extremo 11 o más (el índice se redondea).
+CategoriaUv categoriaUv(double uv) => kCategoriasUv.firstWhere((c) => uv.round() < c.hasta);
+
 /// Cálido, fresco o normal según la anomalía (±1 °C), como la web.
 Color tonoAnomalia(double? a) => a == null || a.abs() < 1 ? kTonoNormal : (a > 0 ? kTonoCalido : kTonoFresco);
 

@@ -9,6 +9,9 @@ import 'package:demeter/services/observatorio_service.dart';
 import 'package:demeter/widgets/observatorio/anomalia_diaria.dart';
 import 'package:demeter/widgets/observatorio/carrera_lluvia.dart';
 import 'package:demeter/widgets/observatorio/rango_diario.dart';
+import 'package:demeter/widgets/observatorio/rosa_vientos.dart';
+import 'package:demeter/widgets/observatorio/serie_turnos.dart';
+import 'package:demeter/widgets/observatorio/uv_diario.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -69,8 +72,10 @@ Map<String, dynamic> _resumen({bool conNormal = true}) => {
 
 /// Un día como lo manda el servidor con registro diario y normal 1991–2020.
 Map<String, dynamic> _diaNuevo(String fecha, double tmax, String hmax, double tmin, double anomalia,
-        {String clase = 'normal', String extMax = 'normal', double lluvia = 0}) =>
+        {String clase = 'normal', String extMax = 'normal', double lluvia = 0, double? uv, double? rafaga}) =>
     {
+      'uv': uv,
+      'rafaga': rafaga,
       'fecha': fecha,
       'n': 4,
       'extremos': 'dia',
@@ -102,10 +107,51 @@ Map<String, dynamic> _resumenNuevo() => {
       },
       'umbral_lluvia': 1.0,
       'dias': [
-        _diaNuevo('2026-11-01', 22, '14:00', 8, 1.5),
-        _diaNuevo('2026-11-02', 20, '15:00', 6, -0.5, lluvia: 4.0),
-        _diaNuevo('2026-11-03', 24.5, '15:00', 9, 3.0, clase: 'calido', extMax: 'alto', lluvia: 0.8),
+        _diaNuevo('2026-11-01', 22, '14:00', 8, 1.5, uv: 2.4, rafaga: 30),
+        _diaNuevo('2026-11-02', 20, '15:00', 6, -0.5, lluvia: 4.0, uv: 5.6, rafaga: 58),
+        _diaNuevo('2026-11-03', 24.5, '15:00', 9, 3.0, clase: 'calido', extMax: 'alto', lluvia: 0.8, uv: 9.2, rafaga: 40),
       ],
+      'rosa': {
+        'total': 12,
+        'calma': 1,
+        'sectores': [
+          for (final (k, r) in ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'].indexed)
+            {
+              'rumbo': r,
+              'grados': k * 45,
+              'debil': r == 'S' ? 5 : (r == 'SO' ? 3 : 0),
+              'moderado': r == 'S' ? 2 : 0,
+              'fuerte': r == 'SO' ? 1 : 0,
+              'temporal': 0,
+            },
+        ],
+      },
+      // Una borrasca: la presión cae 10 hPa en 24 h y vuelve a subir; el
+      // último turno todavía no llega.
+      'turnos': [
+        for (final (i, (pr, td)) in [
+          (1015, 8), (1016, 9), (1015, 10), (1014, 9),
+          (1012, 12), (1010, 14), (1006, 16), (1004, 15),
+          (1005, 19), (1008, 18), (1010, 17), (null, null),
+        ].indexed)
+          _turnoNuevo(i, pr?.toDouble(), td?.toDouble()),
+      ],
+    };
+
+const _nombresTurno = ['noche', 'manana', 'dia', 'tarde'];
+const _horasTurno = ['01:00', '07:00', '13:00', '19:00'];
+
+Map<String, dynamic> _turnoNuevo(int i, double? pr, double? td) => {
+      'fecha': '2026-11-0${i ~/ 4 + 1}',
+      'turno': _nombresTurno[i % 4],
+      'hora': _horasTurno[i % 4],
+      'futuro': pr == null,
+      't': pr == null ? null : 15.0,
+      'h': pr == null ? null : 60.0,
+      'vv': pr == null ? null : 10.0,
+      'vr': null,
+      'pr': pr,
+      'td': td,
     };
 
 Map<String, dynamic> _captura(String fecha, String turno, String hora, {Map<String, dynamic>? clima, bool pluton = false}) => {
@@ -249,6 +295,102 @@ void main() {
     expect(find.text('Más de 1 °C sobre lo normal'), findsOneWidget);
     // Sin lluvia normal: la carrera va sola.
     expect(find.textContaining('La lluvia normal del lugar aún no está'), findsOneWidget);
+    // Sin rosa, turnos ni UV por día: esas secciones no aparecen.
+    expect(find.text('¿De dónde vino el viento?'), findsNothing);
+    expect(find.text('Presión'), findsNothing);
+    expect(find.text('¿Qué tan húmedo se sintió?'), findsNothing);
+    expect(find.text('Radiación UV'), findsNothing);
+  });
+
+  testWidgets('con el servidor nuevo: viento, presión, humedad y UV con palabras', (tester) async {
+    servidorNuevo = true;
+    await abrir(tester);
+
+    expect(find.text('¿De dónde vino el viento?'), findsOneWidget);
+    expect(
+      find.text('Vino sobre todo del S y del SO (92 % de las fotos). Sopló fuerte (39 km/h o más) en 1 foto. '
+          'En calma el 8 % de las fotos. Ráfaga más fuerte: 58 km/h (2 nov).'),
+      findsOneWidget,
+    );
+    expect(find.text('Fuerte · 39 a 61 km/h'), findsOneWidget);
+    expect(find.textContaining('el anillo de afuera marca el 60 % y el del medio, el 30 %'), findsOneWidget);
+
+    expect(find.text('Presión'), findsOneWidget);
+    expect(
+      find.text('Anduvo entre 1004 y 1016 hPa. La mayor caída en 24 h: −10 hPa (2 nov). '
+          'Bajó mucho: suele anunciar mal tiempo.'),
+      findsOneWidget,
+    );
+
+    expect(find.text('¿Qué tan húmedo se sintió?'), findsOneWidget);
+    expect(
+      find.text('El aire se sintió seco o agradable el 45 %; algo pegajoso el 36 %; bochornoso el 18 % '
+          '(punto de rocío entre 8 y 19 °C).'),
+      findsOneWidget,
+    );
+
+    expect(find.text('Radiación UV'), findsOneWidget);
+    expect(
+      find.text('El más alto: 9, muy alto (3 nov): protección extra; evitar salir al mediodía. '
+          '2 de 3 días llegaron a 3 o más, cuando la OMS aconseja protegerse al mediodía.'),
+      findsOneWidget,
+    );
+    expect(find.text('Muy alto · 8 a 10'), findsOneWidget);
+
+    // Tocar el pétalo del S (abajo del centro) lo cuenta.
+    final rosa = tester.getRect(find.byType(RosaDeVientos).first);
+    await tester.tapAt(Offset(rosa.center.dx, rosa.top + RosaVientosPainter.alto / 2 + 60));
+    await tester.pump();
+    expect(find.text('Del S: 7 fotos (58 %) · 5 débil, 2 moderado.'), findsOneWidget);
+  });
+
+  test('la rosa: el rumbo bajo el dedo, el tope de la escala y el viento sin rumbo que mande', () {
+    const tam = Size(400, RosaVientosPainter.alto);
+    const c = Offset(200, RosaVientosPainter.alto / 2);
+    expect(RosaVientosPainter.sectorEn(c + const Offset(0, -50), tam, 8), 0); // N
+    expect(RosaVientosPainter.sectorEn(c + const Offset(50, 0), tam, 8), 2); // E
+    expect(RosaVientosPainter.sectorEn(c + const Offset(0, 50), tam, 8), 4); // S
+    expect(RosaVientosPainter.sectorEn(c + const Offset(-35, -35), tam, 8), 7); // NO
+    expect(RosaVientosPainter.sectorEn(c + const Offset(0, -200), tam, 8), isNull); // fuera
+
+    final repartido = RosaViento(total: 8, sectores: [
+      for (final (k, r) in ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'].indexed)
+        SectorViento(rumbo: r, grados: k * 45.0, debil: 1),
+    ]);
+    expect(RosaVientosPainter.topeDe(repartido), 20);
+    expect(lecturaViento(repartido, const []),
+        'El viento cambió mucho de rumbo, sin uno que mande. Casi siempre suave, a menos de 20 km/h.');
+    expect(lecturaViento(const RosaViento(), const []), 'Todavía no hay fotos con viento.');
+  });
+
+  test('la presión: el cambio de 24 h contra el mismo turno de ayer', () {
+    final r = ResumenEstudio.fromJson(_resumenNuevo());
+    final d = cambios24h(r.turnos);
+    expect(d.take(4), everyElement(isNull));
+    expect(d[6], -9); // 1006 − 1015, ambos a las 13 h
+    expect(d.last, isNull); // el turno que todavía no llega
+    final e = extremosPresion(r.turnos);
+    expect(e.caida, 7);
+    expect(e.subida, 10);
+
+    // Sin cambios de 3 hPa o más, lo dice.
+    final calma = [for (var i = 0; i < 8; i++) TurnoEstudio(fecha: '2026-11-0${i ~/ 4 + 1}', turno: 'dia', pr: 1013.0 + i % 2)];
+    expect(lecturaPresionPeriodo(calma, lecturaPresion),
+        'Anduvo entre 1013 y 1014 hPa. Sin cambios bruscos: nunca varió 3 hPa o más en 24 h.');
+  });
+
+  test('el rocío en una sola franja y las categorías del UV de la OMS', () {
+    final seco = [for (final td in [4.0, 6.0, 9.5]) TurnoEstudio(fecha: '2026-11-01', turno: 'dia', td: td)];
+    expect(lecturaRocio(seco), 'El aire se sintió seco o agradable todo el tiempo (punto de rocío entre 4 y 10 °C).');
+
+    expect(categoriaUv(2.4).nombre, 'bajo');
+    expect(categoriaUv(2.5).nombre, 'moderado');
+    expect(categoriaUv(5.6).nombre, 'alto');
+    expect(categoriaUv(7.5).nombre, 'muy alto');
+    expect(categoriaUv(10.4).nombre, 'muy alto');
+    expect(categoriaUv(10.6).nombre, 'extremo');
+    expect(lecturaUv(const [DiaEstudio(fecha: '2026-06-21', uv: 1.6)]),
+        'El más alto: 2, bajo (21 jun): no hace falta protegerse. Ningún día llegó a 3: no hizo falta protección.');
   });
 
   testWidgets('con el servidor nuevo: período frente a lo normal, lluvia y el día al tocar su barra', (tester) async {
@@ -258,7 +400,7 @@ void main() {
     expect(find.text('Más cálido de lo normal'), findsOneWidget);
     expect(find.text('+1,3 °C sobre lo normal, de media · 1 día inusualmente cálido'), findsOneWidget);
     expect(find.text('160 % de lo normal (3,0 mm)\n1 día de lluvia'), findsOneWidget);
-    expect(find.textContaining('Bajó mucho: suele anunciar mal tiempo.'), findsOneWidget);
+    expect(find.text('-9,0 hPa en 24 h · ahora 1004\nBajó mucho: suele anunciar mal tiempo.'), findsOneWidget);
     expect(find.text('Inusualmente cálido'), findsNWidgets(2)); // leyenda de anomalías y de rango
     expect(find.textContaining('Si la línea azul queda bajo la normal'), findsOneWidget);
 

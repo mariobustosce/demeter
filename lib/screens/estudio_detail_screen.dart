@@ -9,6 +9,9 @@ import '../widgets/firmamento/tablas.dart';
 import '../widgets/observatorio/anomalia_diaria.dart';
 import '../widgets/observatorio/carrera_lluvia.dart';
 import '../widgets/observatorio/rango_diario.dart';
+import '../widgets/observatorio/rosa_vientos.dart';
+import '../widgets/observatorio/serie_turnos.dart';
+import '../widgets/observatorio/uv_diario.dart';
 import '../widgets/observatorio/wmo.dart';
 
 const Map<String, String> _turnos = {
@@ -228,17 +231,41 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
                       subtitulo: 'cada día contra la temperatura normal de su fecha',
                       child: _anomalias(_resumen!),
                     ),
+                  if (_resumen!.dias.isNotEmpty)
+                    _Seccion(
+                      titulo: 'Temperatura de cada día',
+                      subtitulo: 'de la mínima a la máxima, sobre la franja normal',
+                      child: _rango(_resumen!),
+                    ),
                   if (_resumen!.dias.any((d) => d.lluvia != null))
                     _Seccion(
                       titulo: 'Lluvia acumulada',
                       subtitulo: 'lo que llovió contra lo que suele llover en estas fechas',
                       child: _lluvia(_resumen!),
                     ),
-                  if (_resumen!.dias.isNotEmpty)
+                  if (_resumen!.rosa case final rosa? when rosa.total > 0)
                     _Seccion(
-                      titulo: 'Temperatura de cada día',
-                      subtitulo: 'de la mínima a la máxima, sobre la franja normal',
-                      child: _rango(_resumen!),
+                      titulo: '¿De dónde vino el viento?',
+                      subtitulo: 'cada pétalo apunta al rumbo de donde sopla',
+                      child: _viento(rosa, _resumen!.dias),
+                    ),
+                  if (_resumen!.turnos.any((t) => t.pr != null))
+                    _Seccion(
+                      titulo: 'Presión',
+                      subtitulo: 'a nivel del mar, foto a foto',
+                      child: _presion(_resumen!.turnos),
+                    ),
+                  if (_resumen!.turnos.any((t) => t.td != null))
+                    _Seccion(
+                      titulo: '¿Qué tan húmedo se sintió?',
+                      subtitulo: 'el punto de rocío, foto a foto',
+                      child: _humedad(_resumen!.turnos),
+                    ),
+                  if (_resumen!.dias.any((d) => d.uv != null))
+                    _Seccion(
+                      titulo: 'Radiación UV',
+                      subtitulo: 'el máximo previsto de cada día, con las nubes del pronóstico',
+                      child: _uv(_resumen!.dias),
                     ),
                   _Seccion(
                     titulo: 'Capturas',
@@ -435,6 +462,85 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
     );
   }
 
+  Widget _viento(RosaViento rosa, List<DiaEstudio> dias) {
+    final tope = RosaVientosPainter.topeDe(rosa);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Lectura(lecturaViento(rosa, dias)),
+        const SizedBox(height: 8),
+        RosaDeVientos(rosa: rosa),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            for (var k = 0; k < 4; k++)
+              _Leyendita(kVientoClases[k], '${_mayus(kVientoNombres[k])} · ${kVientoRangos[k]}'),
+          ],
+        ),
+        const SizedBox(height: 6),
+        _Tenue('El largo de cada pétalo es el % de las fotos: el anillo de afuera marca el '
+            '${tope.round()} % y el del medio, el ${(tope / 2).round()} %. Son 4 fotos por día: '
+            'una racha entre fotos no queda en la rosa.'),
+      ],
+    );
+  }
+
+  Widget _presion(List<TurnoEstudio> turnos) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Lectura(lecturaPresionPeriodo(turnos, lecturaPresion)),
+        const SizedBox(height: 8),
+        PresionTurnos(turnos: turnos),
+        const SizedBox(height: 6),
+        const _Tenue('Más que el valor, importa cómo cambia: si baja rápido suele venir mal tiempo; si sube, se '
+            'estabiliza. Los puntos marcan el mayor cambio en 24 h (contra la foto de la misma hora del día antes).'),
+      ],
+    );
+  }
+
+  Widget _humedad(List<TurnoEstudio> turnos) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Lectura(lecturaRocio(turnos)),
+        const SizedBox(height: 8),
+        RocioTurnos(turnos: turnos),
+        const SizedBox(height: 6),
+        const _Tenue('El punto de rocío mide la humedad que se siente: a diferencia de la humedad relativa, no sube '
+            'y baja con la temperatura del día. Bajo 13 °C el aire se siente seco o agradable; desde 18 °C, '
+            'bochornoso (cortes del Servicio Meteorológico de EE. UU.).'),
+      ],
+    );
+  }
+
+  Widget _uv(List<DiaEstudio> dias) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Lectura(lecturaUv(dias)),
+        const SizedBox(height: 8),
+        UvDiario(dias: dias),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            _Leyendita(kCategoriasUv[0].color, 'Bajo · 0 a 2'),
+            _Leyendita(kCategoriasUv[1].color, 'Moderado · 3 a 5'),
+            _Leyendita(kCategoriasUv[2].color, 'Alto · 6 y 7'),
+            _Leyendita(kCategoriasUv[3].color, 'Muy alto · 8 a 10'),
+            _Leyendita(kCategoriasUv[4].color, 'Extremo · 11 o más'),
+          ],
+        ),
+        const SizedBox(height: 6),
+        const _Tenue('Escala y colores de la Organización Mundial de la Salud.'),
+      ],
+    );
+  }
+
   // --- Capturas -----------------------------------------------------------
 
   Widget _listaCapturas() {
@@ -623,6 +729,8 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
   }
 }
 
+String _mayus(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+
 String _n(double? v, int dec) => v == null ? '—' : v.toStringAsFixed(dec).replaceAll('.', ',');
 
 /// La tendencia de 24 h en palabras. Es la regla del barómetro: orienta,
@@ -729,6 +837,17 @@ class _TarjetaTemperatura extends StatelessWidget {
       ),
     );
   }
+}
+
+/// La lectura de un gráfico en palabras, arriba de él.
+class _Lectura extends StatelessWidget {
+  const _Lectura(this.texto);
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) =>
+      Text(texto, style: const TextStyle(color: kTexto, fontSize: 13.5, height: 1.4));
 }
 
 class _Tenue extends StatelessWidget {
