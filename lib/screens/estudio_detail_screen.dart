@@ -6,6 +6,8 @@ import '../services/api_client.dart';
 import '../services/compartir_archivo.dart';
 import '../services/observatorio_service.dart';
 import '../widgets/firmamento/tablas.dart';
+import '../widgets/observatorio/anomalia_diaria.dart';
+import '../widgets/observatorio/carrera_lluvia.dart';
 import '../widgets/observatorio/rango_diario.dart';
 import '../widgets/observatorio/wmo.dart';
 
@@ -220,6 +222,24 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
                   _cabecera(),
                   _Seccion(titulo: 'Archivo del estudio', child: _archivo()),
                   _Seccion(titulo: 'Últimos ${_resumen!.diasVentana} días', child: _resumenDe(_resumen!)),
+                  if (_resumen!.dias.any((d) => d.anomalia != null))
+                    _Seccion(
+                      titulo: '¿Más cálido o más fresco que lo normal?',
+                      subtitulo: 'cada día contra la temperatura normal de su fecha',
+                      child: _anomalias(_resumen!),
+                    ),
+                  if (_resumen!.dias.any((d) => d.lluvia != null))
+                    _Seccion(
+                      titulo: 'Lluvia acumulada',
+                      subtitulo: 'lo que llovió contra lo que suele llover en estas fechas',
+                      child: _lluvia(_resumen!),
+                    ),
+                  if (_resumen!.dias.isNotEmpty)
+                    _Seccion(
+                      titulo: 'Temperatura de cada día',
+                      subtitulo: 'de la mínima a la máxima, sobre la franja normal',
+                      child: _rango(_resumen!),
+                    ),
                   _Seccion(
                     titulo: 'Capturas',
                     subtitulo: 'en la hora local del lugar',
@@ -279,7 +299,6 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
   // --- Resumen de 14 días -------------------------------------------------
 
   Widget _resumenDe(ResumenEstudio r) {
-    String n(double v) => v.toStringAsFixed(1).replaceAll('.', ',');
     final ll = r.lluvia;
     final pr = r.presion;
     final flecha = switch (pr?.dir) { 'sube' => '↑ subiendo', 'baja' => '↓ bajando', _ => '→ estable' };
@@ -295,23 +314,32 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
             child: _Tenue('Todavía no hay clima capturado en estos días: los gráficos aparecen con la primera captura.'),
           ),
         const SizedBox(height: 12),
+        _TarjetaTemperatura(r),
+        const SizedBox(height: 8),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
-            _Kpi('Máxima', r.max == null ? '—' : '${n(r.max!.v)} °C', r.max?.fecha),
-            _Kpi('Mínima', r.min == null ? '—' : '${n(r.min!.v)} °C', r.min?.fecha),
+            _Kpi('Máxima', r.max == null ? '—' : '${numeroEs(r.max!.v)} °C', r.max?.fecha),
+            _Kpi('Mínima', r.min == null ? '—' : '${numeroEs(r.min!.v)} °C', r.min?.fecha),
             _Kpi(
               'Lluvia total',
-              ll == null ? '—' : '${ll.aprox ? 'aprox. ' : ''}${n(ll.mm)} mm',
-              ll == null ? null : (ll.dias == 1 ? '1 día con lluvia' : '${ll.dias} días con lluvia'),
+              ll == null ? '—' : '${ll.aprox ? 'aprox. ' : ''}${numeroEs(ll.mm)} mm',
+              ll == null
+                  ? null
+                  : [
+                      if (ll.pct != null) '${ll.pct} % de lo normal (${numeroEs(ll.normal)} mm)',
+                      ll.dias == 1 ? '1 día de lluvia' : '${ll.dias} días de lluvia',
+                      if (ll.incompleta) 'faltan fotos: puede ser más',
+                    ].join('\n'),
             ),
             _Kpi(
               'Presión · 24 h',
               pr == null ? '—' : flecha,
               pr == null
                   ? 'sin datos suficientes'
-                  : '${pr.delta >= 0 ? '+' : ''}${n(pr.delta)} hPa${pr.hpa == null ? '' : ' · ahora ${pr.hpa!.round()} hPa'}',
+                  : '${pr.delta >= 0 ? '+' : ''}${numeroEs(pr.delta)} hPa en 24 h'
+                      '${pr.hpa == null ? '' : ' · ahora ${pr.hpa!.round()}'}\n${lecturaPresion(pr.delta)}',
             ),
           ],
         ),
@@ -319,29 +347,90 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
           const SizedBox(height: 10),
           _Tenue('${c.n} de ${c.total} turnos con clima (${c.pct} %)'),
         ],
-        if (r.dias.isNotEmpty) ...[
-          const _Subtitulo('Temperatura · rango de cada día'),
-          RangoDiario(dias: r.dias),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 12,
-            runSpacing: 4,
-            children: [
-              const _Leyendita(kTonoNormal, 'Mín. a máx. del día'),
-              if (r.hayNormal) ...[
-                _Leyendita(kTextoTenue.withValues(alpha: 0.4), 'Normal'),
-                const _Leyendita(kTonoCalido, 'Sobre lo normal'),
-                const _Leyendita(kTonoFresco, 'Bajo lo normal'),
-              ],
-              const _Leyendita(kColorLluvia, 'Lluvia del día'),
+        const SizedBox(height: 4),
+        _Tenue('Datos del modelo meteorológico de Open-Meteo para este punto, no de una estación'
+            '${r.normalDesde == null ? '' : ' · normal ${r.normalDesde}–${r.normalHasta}'}.'),
+      ],
+    );
+  }
+
+  Widget _anomalias(ResumenEstudio r) {
+    final conPercentiles = r.dias.any((d) => d.porPercentiles);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AnomaliaDiaria(dias: r.dias),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            _Leyendita(kTonoCalido, conPercentiles ? 'Inusualmente cálido' : 'Más de 1 °C sobre lo normal'),
+            _Leyendita(kTonoFresco, conPercentiles ? 'Inusualmente fresco' : 'Más de 1 °C bajo lo normal'),
+            _Leyendita(kTonoNormal, conPercentiles ? 'Dentro de lo habitual' : 'Cerca de lo normal'),
+          ],
+        ),
+        const SizedBox(height: 6),
+        _Tenue(conPercentiles
+            ? 'Arriba de la línea, más cálido que lo normal; abajo, más fresco. «Inusual» es lo que pasa 1 de cada '
+                '10 años en esa fecha.'
+            : 'Arriba de la línea, más cálido que lo normal; abajo, más fresco.'),
+        if (r.dias.any((d) => d.extremos == 'turnos'))
+          const _Tenue('Más tenue: día medido solo con las 4 fotos, orientativo.'),
+      ],
+    );
+  }
+
+  Widget _lluvia(ResumenEstudio r) {
+    final conNormal = CarreraLluvia.hayNormal(r.dias);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        CarreraLluvia(dias: r.dias, umbral: r.umbralLluvia),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            const _Leyendita(kColorLluvia, 'Lo que llovió'),
+            if (conNormal) const _Leyendita(kColorLluviaNormal, 'Lo normal (línea cortada)'),
+            _Leyendita(kColorLluvia, 'Día de lluvia (${numeroEs(r.umbralLluvia, 0)} mm o más)', punto: true),
+          ],
+        ),
+        const SizedBox(height: 6),
+        _Tenue(conNormal
+            ? 'Si la línea azul queda bajo la normal, faltó agua; si la pasa, llovió más de lo habitual.'
+            : 'La lluvia normal del lugar aún no está: por ahora solo se ve lo que llovió.'),
+        if (r.dias.any((d) => d.lluviaAprox))
+          const _Tenue('Las capturas antiguas solo traen la lluvia del instante: su total es aproximado.'),
+      ],
+    );
+  }
+
+  Widget _rango(ResumenEstudio r) {
+    final conPercentiles = r.dias.any((d) => d.porPercentiles);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        RangoDiario(dias: r.dias),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            const _Leyendita(kTonoNormal, 'Mín. a máx. del día'),
+            if (r.hayNormal) ...[
+              _Leyendita(kTextoTenue.withValues(alpha: 0.4), 'Normal'),
+              _Leyendita(kTonoCalido, conPercentiles ? 'Inusualmente cálido' : 'Sobre lo normal'),
+              _Leyendita(kTonoFresco, conPercentiles ? 'Inusualmente fresco' : 'Bajo lo normal'),
             ],
+          ],
+        ),
+        if (r.dias.every((d) => d.normal == null))
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: _Tenue('La normal del lugar aún se está calculando.'),
           ),
-          if (r.dias.every((d) => d.normal == null))
-            const Padding(
-              padding: EdgeInsets.only(top: 6),
-              child: _Tenue('La normal del lugar aún se está calculando.'),
-            ),
-        ],
       ],
     );
   }
@@ -536,6 +625,37 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
 
 String _n(double? v, int dec) => v == null ? '—' : v.toStringAsFixed(dec).replaceAll('.', ',');
 
+/// La tendencia de 24 h en palabras. Es la regla del barómetro: orienta,
+/// no pronostica. Con fotos cada 6 h se mide contra el mismo turno de ayer,
+/// lo que anula la marea diaria de la presión (1 a 2 hPa).
+String lecturaPresion(double delta) {
+  if (delta <= -8) return 'Bajó mucho: suele anunciar mal tiempo.';
+  if (delta <= -3) return 'Bajando: tiempo más inestable.';
+  if (delta < -1) return 'Bajando un poco.';
+  if (delta <= 1) return 'Sin cambios de tiempo a la vista.';
+  if (delta < 3) return 'Subiendo un poco.';
+  return 'Subiendo: tiempo más estable.';
+}
+
+/// El período frente a lo normal, en una frase y con cuántos días inusuales.
+({String valor, String? detalle, Color tono}) lecturaTemperatura(ResumenEstudio r) {
+  final a = r.anomaliaMedia;
+  if (!r.hayNormal) return (valor: 'Sin comparar todavía', detalle: 'Falta la normal del lugar.', tono: kTonoNormal);
+  if (a == null) return (valor: 'Pocos días para comparar', detalle: 'Hacen falta 3 días con dato.', tono: kTonoNormal);
+
+  final valor = a.abs() < 1 ? 'Normal para la época' : (a > 0 ? 'Más cálido de lo normal' : 'Más fresco de lo normal');
+  final media = a.abs() < 0.05
+      ? 'igual que lo normal'
+      : '${anomaliaConSigno(a)} °C ${a > 0 ? 'sobre' : 'bajo'} lo normal, de media';
+  final calidos = r.inusuales(ClaseDia.calido);
+  final frescos = r.inusuales(ClaseDia.fresco);
+  final raros = [
+    if (calidos > 0) calidos == 1 ? '1 día inusualmente cálido' : '$calidos días inusualmente cálidos',
+    if (frescos > 0) frescos == 1 ? '1 día inusualmente fresco' : '$frescos días inusualmente frescos',
+  ];
+  return (valor: valor, detalle: [media, ...raros].join(' · '), tono: tonoAnomalia(a));
+}
+
 String _fecha(DateTime? f) {
   if (f == null) return '—';
   final l = f.toLocal();
@@ -580,16 +700,35 @@ class _Seccion extends StatelessWidget {
   }
 }
 
-class _Subtitulo extends StatelessWidget {
-  const _Subtitulo(this.texto);
+/// La tarjeta principal: cómo fue el período frente a lo normal. El color es
+/// una marca al costado; el texto va siempre en su tinta.
+class _TarjetaTemperatura extends StatelessWidget {
+  const _TarjetaTemperatura(this.r);
 
-  final String texto;
+  final ResumenEstudio r;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 14, bottom: 6),
-        child: Text(texto, style: const TextStyle(color: kVioleta, fontWeight: FontWeight.bold, fontSize: 13)),
-      );
+  Widget build(BuildContext context) {
+    final l = lecturaTemperatura(r);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.03),
+        borderRadius: BorderRadius.circular(8),
+        border: Border(left: BorderSide(color: l.tono, width: 4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Temperatura frente a lo normal', style: TextStyle(color: kTextoTenue, fontSize: 11)),
+          const SizedBox(height: 2),
+          Text(l.valor, style: const TextStyle(color: kTexto, fontSize: 17, fontWeight: FontWeight.bold)),
+          if (l.detalle != null) Text(l.detalle!, style: const TextStyle(color: kTextoTenue, fontSize: 12)),
+        ],
+      ),
+    );
+  }
 }
 
 class _Tenue extends StatelessWidget {
@@ -634,16 +773,27 @@ class _Kpi extends StatelessWidget {
 }
 
 class _Leyendita extends StatelessWidget {
-  const _Leyendita(this.color, this.texto);
+  const _Leyendita(this.color, this.texto, {this.punto = false});
 
   final Color color;
   final String texto;
+
+  /// Un círculo en vez de un cuadrado (marcas de punto en el gráfico).
+  final bool punto;
 
   @override
   Widget build(BuildContext context) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(width: 10, height: 10, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2))),
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(
+              color: color,
+              shape: punto ? BoxShape.circle : BoxShape.rectangle,
+              borderRadius: punto ? null : BorderRadius.circular(2),
+            ),
+          ),
           const SizedBox(width: 4),
           Text(texto, style: const TextStyle(color: kTextoTenue, fontSize: 11)),
         ],

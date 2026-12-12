@@ -1,17 +1,30 @@
 import 'package:flutter/foundation.dart';
 
+/// Cómo fue un día para la época.
+enum ClaseDia { calido, fresco, normal }
+
 /// Un día del resumen (`dias[]`): rango del día y su normal climatológica.
+/// Los campos nuevos (extremos reales, percentiles, lluvia normal) faltan
+/// si el servidor es anterior: todo cae a lo de antes.
 @immutable
 class DiaEstudio {
   const DiaEstudio({
     required this.fecha,
     this.n = 0,
+    this.extremos,
     this.tmax,
+    this.tmaxHora,
     this.tmin,
+    this.tminHora,
     this.lluvia,
     this.lluviaAprox = false,
+    this.lluviaIncompleta = false,
+    this.lluviaNormal,
     this.normal,
     this.anomalia,
+    this.clase,
+    this.extremoMax,
+    this.extremoMin,
   });
 
   /// `AAAA-MM-DD`.
@@ -19,18 +32,50 @@ class DiaEstudio {
 
   /// Turnos con clima ese día.
   final int n;
+
+  /// `dia`: extremos de las 24 horas; `turnos`: de las 4 fotos (orientativo).
+  final String? extremos;
   final double? tmax;
+  final String? tmaxHora;
   final double? tmin;
+  final String? tminHora;
   final double? lluvia;
   final bool lluviaAprox;
 
-  /// `[tmin, tmax]` normales, o `null` mientras se calcula.
+  /// Día terminado al que le faltaron fotos: su lluvia se queda corta.
+  final bool lluviaIncompleta;
+
+  /// Lluvia media de esa fecha (mm), según la normal.
+  final double? lluviaNormal;
+
+  /// `(máx, mín)` normales, o `null` mientras se calcula.
   final (double, double)? normal;
 
   /// °C sobre (+) o bajo (−) la normal; `null` con menos de 3 turnos.
   final double? anomalia;
 
+  /// La del servidor; sin ella, de la anomalía (±1 °C).
+  final ClaseDia? clase;
+
+  /// `alto` / `bajo` / `normal` contra los percentiles 10 y 90 de la fecha.
+  final String? extremoMax;
+  final String? extremoMin;
+
   bool get conDatos => tmax != null && tmin != null;
+
+  /// Extremos de las 24 horas, no de 4 fotos.
+  bool get extremosReales => extremos == 'dia';
+
+  /// «Inusual» con respaldo: juzgado contra los percentiles de la normal.
+  bool get porPercentiles => extremoMax != null || extremoMin != null;
+
+  /// Cálido, fresco o normal; `null` sin con qué compararlo.
+  ClaseDia? get claseEfectiva {
+    if (clase != null) return clase;
+    final a = anomalia;
+    if (a == null) return null;
+    return a.abs() < 1 ? ClaseDia.normal : (a > 0 ? ClaseDia.calido : ClaseDia.fresco);
+  }
 
   static DiaEstudio? fromJson(Object? json) {
     if (json is! Map || json['fecha'] is! String) return null;
@@ -40,12 +85,25 @@ class DiaEstudio {
     return DiaEstudio(
       fecha: json['fecha'] as String,
       n: _i(json['n']) ?? 0,
+      extremos: _s(json['extremos']),
       tmax: _d(json['tmax']),
+      tmaxHora: _s(json['tmax_hora']),
       tmin: _d(json['tmin']),
+      tminHora: _s(json['tmin_hora']),
       lluvia: _d(json['lluvia']),
       lluviaAprox: json['lluvia_aprox'] == true,
+      lluviaIncompleta: json['lluvia_incompleta'] == true,
+      lluviaNormal: _d(json['lluvia_normal']),
       normal: a != null && b != null ? (a, b) : null,
       anomalia: _d(json['anomalia']),
+      clase: switch (json['clase']) {
+        'calido' => ClaseDia.calido,
+        'fresco' => ClaseDia.fresco,
+        'normal' => ClaseDia.normal,
+        _ => null,
+      },
+      extremoMax: _s(json['extremo_max']),
+      extremoMin: _s(json['extremo_min']),
     );
   }
 }
@@ -58,11 +116,14 @@ class ResumenEstudio {
     this.hayClima = false,
     this.cobertura,
     this.hayNormal = false,
+    this.normalDesde,
+    this.normalHasta,
     this.max,
     this.min,
     this.lluvia,
     this.presion,
     this.resumen = '',
+    this.umbralLluvia = 1.0,
     this.dias = const [],
   });
 
@@ -71,10 +132,19 @@ class ResumenEstudio {
   final ({int n, int total, num pct})? cobertura;
   final bool hayNormal;
 
+  /// Años de la normal (1991–2020; las viejas, 10 años recientes).
+  final int? normalDesde;
+  final int? normalHasta;
+
   /// `fecha` es una etiqueta lista para mostrar.
   final ({double v, String fecha})? max;
   final ({double v, String fecha})? min;
-  final ({double mm, int dias, bool aprox})? lluvia;
+
+  /// `normal`: la de los mismos días con dato; `pct` null si es menor de 1 mm.
+  final ({double mm, int dias, bool aprox, bool incompleta, double? normal, int? pct})? lluvia;
+
+  /// Un día de lluvia tiene esto o más (mm); menos es llovizna.
+  final double umbralLluvia;
 
   /// `dir`: `sube`, `baja` o `estable`.
   final ({double delta, String dir, double? hpa})? presion;
@@ -83,9 +153,19 @@ class ResumenEstudio {
   final String resumen;
   final List<DiaEstudio> dias;
 
+  /// Anomalía media del período; como el servidor, con 3 días o más.
+  double? get anomaliaMedia {
+    final a = [for (final d in dias) ?d.anomalia];
+    return a.length < 3 ? null : a.reduce((x, y) => x + y) / a.length;
+  }
+
+  /// Días juzgados contra los percentiles que salieron cálidos o frescos.
+  int inusuales(ClaseDia clase) => dias.where((d) => d.porPercentiles && d.clase == clase).length;
+
   factory ResumenEstudio.fromJson(Object? json) {
     if (json is! Map) return const ResumenEstudio();
     final cob = json['cobertura'];
+    final nor = json['normal'];
     final k = json['kpis'] is Map ? json['kpis'] as Map : const {};
     ({double v, String fecha})? extremo(Object? e) => e is Map && _d(e['v']) != null
         ? (v: _d(e['v'])!, fecha: e['fecha'] is String ? e['fecha'] as String : '')
@@ -98,12 +178,22 @@ class ResumenEstudio {
       cobertura: cob is Map
           ? (n: _i(cob['n']) ?? 0, total: _i(cob['total']) ?? 0, pct: (cob['pct'] is num ? cob['pct'] as num : 0))
           : null,
-      hayNormal: json['normal'] is Map,
+      hayNormal: nor is Map,
+      normalDesde: nor is Map ? _i(nor['desde']) : null,
+      normalHasta: nor is Map ? _i(nor['hasta']) : null,
       max: extremo(k['max']),
       min: extremo(k['min']),
       lluvia: ll is Map
-          ? (mm: _d(ll['mm']) ?? 0, dias: _i(ll['dias']) ?? 0, aprox: ll['aprox'] == true)
+          ? (
+              mm: _d(ll['mm']) ?? 0,
+              dias: _i(ll['dias']) ?? 0,
+              aprox: ll['aprox'] == true,
+              incompleta: ll['incompleta'] == true,
+              normal: _d(ll['normal']),
+              pct: _i(ll['pct']),
+            )
           : null,
+      umbralLluvia: _d(json['umbral_lluvia']) ?? 1.0,
       presion: pr is Map && _d(pr['delta']) != null
           ? (delta: _d(pr['delta'])!, dir: pr['dir'] is String ? pr['dir'] as String : 'estable', hpa: _d(pr['hpa']))
           : null,
@@ -264,6 +354,8 @@ int? _i(Object? v) {
   if (v is String) return int.tryParse(v);
   return null;
 }
+
+String? _s(Object? v) => v is String && v.isNotEmpty ? v : null;
 
 double? _d(Object? v) {
   if (v is num) return v.toDouble();

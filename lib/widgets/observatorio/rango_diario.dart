@@ -4,22 +4,14 @@ import 'package:flutter/material.dart';
 
 import '../../models/estudio_detalle.dart';
 import '../firmamento/tablas.dart';
+import 'tonos.dart';
 
-// Tonos ya usados en la app (dignidades, signos y elementos).
-const kTonoCalido = Color(0xFFFF5D5D);
-const kTonoFresco = Color(0xFF74C0FC);
-const kTonoNormal = Color(0xFFFF9A3C);
-const kColorLluvia = Color(0xFF5AA6D8);
+export 'tonos.dart';
 
-/// Cálido, fresco o normal según la anomalía (±1 °C), como la web.
-Color tonoAnomalia(double? a) => a == null || a.abs() < 1 ? kTonoNormal : (a > 0 ? kTonoCalido : kTonoFresco);
-
-/// `+2,3` / `−1,4`.
-String anomaliaConSigno(double a) =>
-    '${a >= 0 ? '+' : '−'}${a.abs().toStringAsFixed(1).replaceAll('.', ',')}';
-
-/// Rango diario contra la normal: una barra de tmin a tmax por día, la banda
-/// de la normal detrás y, abajo, la lluvia de cada día en barras finas.
+/// Rango diario contra la normal: una barra de mínima a máxima por día, con
+/// la banda de la normal detrás. El color dice cómo fue el día para la época;
+/// un día medido solo con las 4 fotos va más tenue (sus extremos reales
+/// pueden ser mayores). La lluvia tiene su propio gráfico.
 class RangoDiario extends StatelessWidget {
   const RangoDiario({super.key, required this.dias});
 
@@ -30,7 +22,7 @@ class RangoDiario extends StatelessWidget {
     return Semantics(
       label: 'Temperatura: rango de cada día contra la normal',
       child: SizedBox(
-        height: 260,
+        height: 210,
         width: double.infinity,
         child: CustomPaint(painter: RangoDiarioPainter(dias)),
       ),
@@ -46,9 +38,7 @@ class RangoDiarioPainter extends CustomPainter {
   static const double _izq = 30;
   static const double _arriba = 14;
   static const double _altoTemp = 170;
-  static const double _yEtiquetas = _arriba + _altoTemp + 12;
-  static const double _yLluvia = _yEtiquetas + 14;
-  static const double _altoLluvia = 40;
+  static const double _yEtiquetas = _arriba + _altoTemp + 14;
 
   void _texto(Canvas c, String t, Offset centro, Color color, double fs, {bool derecha = false}) {
     final tp = TextPainter(
@@ -97,23 +87,18 @@ class RangoDiarioPainter extends CustomPainter {
       canvas.drawPath(banda, Paint()..color = kTextoTenue.withValues(alpha: 0.2));
     }
 
-    final maxLluvia = dias.map((d) => d.lluvia ?? 0).fold<double>(0, math.max);
-
     for (var i = 0; i < dias.length; i++) {
       final d = dias[i];
       final cx = x(i);
 
       if (d.conDatos) {
-        final tono = tonoAnomalia(d.anomalia);
+        final tono = tonoClase(d.claseEfectiva);
         final top = y(d.tmax!);
         final alto = math.max(2.0, y(d.tmin!) - top);
         canvas.drawRRect(
           RRect.fromRectAndRadius(Rect.fromLTWH(cx - ancho * 0.23, top, ancho * 0.46, alto), const Radius.circular(3)),
-          Paint()..color = tono,
+          Paint()..color = tono.withValues(alpha: d.extremos == 'turnos' ? 0.55 : 1),
         );
-        if (d.anomalia != null && d.anomalia!.abs() >= 1) {
-          _texto(canvas, anomaliaConSigno(d.anomalia!), Offset(cx, top - 7), tono, 9);
-        }
       } else {
         // Día sin datos: un hueco visible, sin interpolar.
         final hueco = Paint()
@@ -129,23 +114,7 @@ class RangoDiarioPainter extends CustomPainter {
       if (dias.length <= 16 || i.isEven) {
         _texto(canvas, dia, Offset(cx, _yEtiquetas), kTextoTenue, 9.5);
       }
-
-      // Lluvia diaria en barras finas.
-      final ll = d.lluvia;
-      if (ll != null && ll > 0 && maxLluvia > 0) {
-        final h = math.max(2.0, ll / maxLluvia * _altoLluvia);
-        canvas.drawRect(
-          Rect.fromLTWH(cx - 2, _yLluvia + _altoLluvia - h, 4, h),
-          Paint()..color = kColorLluvia.withValues(alpha: d.lluviaAprox ? 0.5 : 0.9),
-        );
-      }
     }
-    canvas.drawLine(
-      const Offset(_izq, _yLluvia + _altoLluvia),
-      Offset(size.width, _yLluvia + _altoLluvia),
-      guia,
-    );
-    _texto(canvas, 'mm', const Offset(_izq - 4, _yLluvia + _altoLluvia / 2), kTextoTenue, 10, derecha: true);
   }
 
   @override
