@@ -11,6 +11,7 @@ import '../widgets/observatorio/carrera_lluvia.dart';
 import '../widgets/observatorio/climograma.dart';
 import '../widgets/observatorio/esta_noche.dart';
 import '../widgets/observatorio/luz_y_sol.dart';
+import '../widgets/observatorio/meteograma.dart';
 import '../widgets/observatorio/noches_observar.dart';
 import '../widgets/observatorio/rango_diario.dart';
 import '../widgets/observatorio/rosa_vientos.dart';
@@ -381,6 +382,12 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
           subtitulo: 'lo que llovió contra lo que suele llover en estas fechas',
           child: _lluvia(dias, r.umbralLluvia),
         ),
+      if (r.turnos.any((t) => t.vv != null || t.td != null || t.pr != null))
+        _Seccion(
+          titulo: 'Meteograma',
+          subtitulo: 'lluvia, viento, punto de rocío y presión sobre el mismo eje, foto a foto',
+          child: _meteograma(r.turnos, dias),
+        ),
       if (r.rosa case final rosa? when rosa.total > 0)
         _Seccion(
           titulo: '¿De dónde vino el viento?',
@@ -621,6 +628,29 @@ class _EstudioDetailScreenState extends State<EstudioDetailScreen> {
             padding: EdgeInsets.only(top: 6),
             child: _Tenue('La normal del lugar aún se está calculando.'),
           ),
+      ],
+    );
+  }
+
+  Widget _meteograma(List<TurnoEstudio> turnos, List<DiaEstudio> dias) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Meteograma(turnos: turnos, dias: dias),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            const _Leyendita(kColorLluvia, 'Lluvia del día'),
+            const _Leyendita(kColorLinea, 'Viento, rocío y presión'),
+            _Leyendita(kColorLinea.withValues(alpha: 0.55), 'Ráfagas (línea cortada)'),
+            _Leyendita(kColorLinea.withValues(alpha: 0.25), 'Presión bajando más de 3 hPa en 24 h'),
+          ],
+        ),
+        const SizedBox(height: 6),
+        const _Tenue('Cada panel tiene su propia escala; el eje de fechas es el mismo para los cuatro. Son 4 fotos por '
+            'día: lo que pasa entre una foto y la siguiente no queda.'),
       ],
     );
   }

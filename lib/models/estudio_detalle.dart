@@ -450,6 +450,7 @@ class TurnoEstudio {
     this.t,
     this.h,
     this.vv,
+    this.vd,
     this.vr,
     this.pr,
     this.td,
@@ -464,6 +465,9 @@ class TurnoEstudio {
   final double? t;
   final double? h;
   final double? vv;
+
+  /// De dónde viene el viento, en grados (0 = norte).
+  final double? vd;
   final double? vr;
 
   /// Presión a nivel del mar (hPa).
@@ -482,6 +486,7 @@ class TurnoEstudio {
       t: _d(json['t']),
       h: _d(json['h']),
       vv: _d(json['vv']),
+      vd: _d(json['vd']),
       vr: _d(json['vr']),
       pr: _d(json['pr']),
       td: _d(json['td']),

@@ -12,6 +12,7 @@ import 'package:demeter/widgets/observatorio/climograma.dart';
 import 'package:demeter/widgets/observatorio/esta_noche.dart';
 import 'package:demeter/widgets/observatorio/fase_luna.dart';
 import 'package:demeter/widgets/observatorio/luz_y_sol.dart';
+import 'package:demeter/widgets/observatorio/meteograma.dart';
 import 'package:demeter/widgets/observatorio/noches_observar.dart';
 import 'package:demeter/widgets/observatorio/rango_diario.dart';
 import 'package:demeter/widgets/observatorio/rosa_vientos.dart';
@@ -222,6 +223,7 @@ Map<String, dynamic> _turnoNuevo(int i, double? pr, double? td) => {
       't': pr == null ? null : 15.0,
       'h': pr == null ? null : 60.0,
       'vv': pr == null ? null : 10.0,
+      'vd': pr == null ? null : 180.0,
       'vr': null,
       'pr': pr,
       'td': td,
@@ -568,6 +570,43 @@ void main() {
     await tester.tapAt(Offset(rosa.center.dx, rosa.top + RosaVientosPainter.alto / 2 + 60));
     await tester.pump();
     expect(find.text('Del S: 7 fotos (58 %) · 5 débil, 2 moderado.'), findsOneWidget);
+  });
+
+  testWidgets('con el servidor nuevo: el meteograma lee cada foto al tocarla', (tester) async {
+    servidorNuevo = true;
+    await abrir(tester);
+
+    expect(find.text('Meteograma'), findsOneWidget);
+    expect(find.text('Ráfagas (línea cortada)'), findsOneWidget);
+    expect(find.text('Toca o desliza para leer cada foto.'), findsOneWidget);
+
+    // 12 fotos: la sexta es la mañana del 2 nov.
+    final m = tester.getRect(find.byType(Meteograma));
+    final paso = (m.width - 46) / 12;
+    await tester.tapAt(Offset(m.left + 38 + paso * 5.5, m.top + 120));
+    await tester.pump();
+    expect(find.textContaining('2 nov · Mañana (07:00)\nLluvia del día:'), findsOneWidget);
+    expect(
+      find.textContaining('Viento 10 km/h del S\nPunto de rocío 14,0 °C · humedad 60 %\nPresión 1010,0 hPa'),
+      findsOneWidget,
+    );
+
+    // La última foto todavía no llega.
+    await tester.tapAt(Offset(m.left + 38 + paso * 11.5, m.top + 120));
+    await tester.pump();
+    expect(find.textContaining('3 nov · Tarde (19:00)'), findsOneWidget);
+    expect(find.textContaining('Esta foto todavía no llega.'), findsOneWidget);
+  });
+
+  test('el meteograma: la foto bajo el dedo y el rumbo del viento', () {
+    expect(MeteogramaPainter.indiceEn(0, 446, 12), 0);
+    expect(MeteogramaPainter.indiceEn(38 + 35 * 5.5, 446, 12), 5);
+    expect(MeteogramaPainter.indiceEn(1000, 446, 12), 11);
+    expect(MeteogramaPainter.indiceEn(100, 446, 0), isNull);
+    expect(rumboDe(0), 'N');
+    expect(rumboDe(200), 'SSO');
+    expect(rumboDe(-90), 'O');
+    expect(rumboDe(350), 'N');
   });
 
   test('la rosa: el rumbo bajo el dedo, el tope de la escala y el viento sin rumbo que mande', () {
