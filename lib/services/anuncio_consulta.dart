@@ -38,9 +38,10 @@ class _Intersticial implements AnuncioConsulta {
 
   @override
   void cargar() {
-    if (_cerrado) return;
+    final adUnitId = AdsConfig.interstitialAdUnitId;
+    if (_cerrado || adUnitId == null) return;
     InterstitialAd.load(
-      adUnitId: AdsConfig.interstitialAdUnitId,
+      adUnitId: adUnitId,
       request: const AdRequest(),
       adLoadCallback: InterstitialAdLoadCallback(
         onAdLoaded: (ad) {

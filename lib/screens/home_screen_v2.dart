@@ -52,8 +52,10 @@ class _HomeScreenV2State extends State<HomeScreenV2>
   bool _isBannerAdReady = false;
 
   void _loadBannerAd() {
+    final adUnitId = AdsConfig.bannerAdUnitId;
+    if (adUnitId == null) return;
     _bannerAd = BannerAd(
-      adUnitId: AdsConfig.bannerAdUnitId,
+      adUnitId: adUnitId,
       request: const AdRequest(),
       size: AdSize.banner,
       listener: BannerAdListener(
