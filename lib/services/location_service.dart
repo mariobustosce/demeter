@@ -41,6 +41,11 @@ enum LocationAccess {
 }
 
 /// Ubicación del teléfono para el mapa.
+///
+/// En Android solo se declara ACCESS_COARSE_LOCATION: todo sale redondeado a
+/// ~1 km, así que basta la aproximada. Por eso [current] pide
+/// [LocationAccuracy.medium] (red y wifi, sin GPS): subirla no daría más
+/// precisión, solo gastaría batería.
 class LocationService {
   /// Instancia que usa la app. Los tests pueden reemplazarla.
   static LocationService instance = LocationService();
