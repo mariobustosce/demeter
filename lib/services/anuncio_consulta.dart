@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../config/ads_config.dart';
+import 'consentimiento_anuncios.dart';
 
 /// El intersticial que se muestra antes de cada consulta, igual que en la
 /// antigua NewConsultationScreen: se carga al abrir la consola, se muestra al
@@ -36,10 +37,23 @@ class _Intersticial implements AnuncioConsulta {
   bool _listo = false;
   bool _cerrado = false;
 
+  final ValueNotifier<bool> _puede =
+      ConsentimientoAnuncios.instance.puedePedirAnuncios;
+  bool _esperando = false;
+
   @override
   void cargar() {
     final adUnitId = AdsConfig.interstitialAdUnitId;
     if (_cerrado || adUnitId == null) return;
+    // Sin consentimiento todavía (el aviso de la UE sigue abierto, o AdMob
+    // no terminó de iniciarse): se carga en cuanto lo haya.
+    if (!_puede.value) {
+      if (!_esperando) {
+        _esperando = true;
+        _puede.addListener(_alPoder);
+      }
+      return;
+    }
     InterstitialAd.load(
       adUnitId: adUnitId,
       request: const AdRequest(),
@@ -72,7 +86,9 @@ class _Intersticial implements AnuncioConsulta {
     anuncio.show();
   }
 
-  FullScreenContentCallback<InterstitialAd> _alCerrar(Future<void> Function()? despues) {
+  FullScreenContentCallback<InterstitialAd> _alCerrar(
+    Future<void> Function()? despues,
+  ) {
     void reponer(InterstitialAd ad) {
       ad.dispose();
       _anuncio = null;
@@ -87,9 +103,22 @@ class _Intersticial implements AnuncioConsulta {
     );
   }
 
+  void _alPoder() {
+    if (!_puede.value) return;
+    _dejarDeEsperar();
+    cargar();
+  }
+
+  void _dejarDeEsperar() {
+    if (!_esperando) return;
+    _esperando = false;
+    _puede.removeListener(_alPoder);
+  }
+
   @override
   void dispose() {
     _cerrado = true;
+    _dejarDeEsperar();
     _anuncio?.dispose();
     _anuncio = null;
   }

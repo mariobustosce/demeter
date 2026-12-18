@@ -9,6 +9,7 @@ import '../models/aviso.dart';
 import '../services/alerts_service.dart';
 import '../services/auth_service.dart';
 import '../services/billing_service.dart';
+import '../services/consentimiento_anuncios.dart';
 import '../services/push_service.dart';
 import '../widgets/wallpaper_sheet.dart';
 import 'alerts_screen.dart';
@@ -51,7 +52,12 @@ class _HomeScreenV2State extends State<HomeScreenV2>
   BannerAd? _bannerAd;
   bool _isBannerAdReady = false;
 
+  final ConsentimientoAnuncios _consentimiento = ConsentimientoAnuncios.instance;
+
+  /// Sin consentimiento (o sin AdMob iniciado) no se pide nada: el banner
+  /// espera a que [ConsentimientoAnuncios.puedePedirAnuncios] pase a `true`.
   void _loadBannerAd() {
+    if (_bannerAd != null || !_consentimiento.puedePedirAnuncios.value) return;
     final adUnitId = AdsConfig.bannerAdUnitId;
     if (adUnitId == null) return;
     _bannerAd = BannerAd(
@@ -77,6 +83,7 @@ class _HomeScreenV2State extends State<HomeScreenV2>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _consentimiento.puedePedirAnuncios.addListener(_loadBannerAd);
     _loadBannerAd();
 
     // Con sesión: el teléfono se registra para el push y, la primera vez, se
@@ -94,6 +101,7 @@ class _HomeScreenV2State extends State<HomeScreenV2>
 
   @override
   void dispose() {
+    _consentimiento.puedePedirAnuncios.removeListener(_loadBannerAd);
     _bannerAd?.dispose();
     _received?.cancel();
     _push.openedAviso.removeListener(_openTappedAviso);
@@ -219,6 +227,8 @@ class _HomeScreenV2State extends State<HomeScreenV2>
                 context,
                 MaterialPageRoute(builder: (context) => const GlosarioScreen()),
               );
+            } else if (value == 'ad_privacy') {
+              unawaited(_consentimiento.mostrarOpciones());
             } else if (value == 'logout') {
               await _authService.logout();
               if (context.mounted) {
@@ -261,6 +271,19 @@ class _HomeScreenV2State extends State<HomeScreenV2>
                 ],
               ),
             ),
+            // Google exige que quien está en la UE, el Reino Unido o Suiza
+            // pueda cambiar su elección; al resto no se le muestra.
+            if (_consentimiento.muestraOpciones.value)
+              const PopupMenuItem(
+                value: 'ad_privacy',
+                child: Row(
+                  children: [
+                    Icon(Icons.privacy_tip_outlined, color: accentCyan, size: 20),
+                    SizedBox(width: 10),
+                    Text("Privacidad de anuncios", style: TextStyle(color: textColor)),
+                  ],
+                ),
+              ),
             const PopupMenuItem(
               value: 'logout',
               child: Row(

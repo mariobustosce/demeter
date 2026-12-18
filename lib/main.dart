@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'screens/guest_map_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/register_screen.dart';
@@ -14,6 +13,7 @@ import 'config/app_config.dart';
 import 'services/api_client.dart';
 import 'services/auth_service.dart';
 import 'services/billing_service.dart';
+import 'services/consentimiento_anuncios.dart';
 import 'services/live_wallpaper.dart';
 import 'services/push_service.dart';
 import 'services/token_store.dart';
@@ -36,9 +36,6 @@ void main() async {
     TokenStore().migrateLegacy(),
   ]);
 
-  // AdMob no bloquea el arranque: el banner se carga cuando el SDK esté listo,
-  // y esperarlo acá retrasaba el primer frame entre 0,5 y 2 segundos.
-  unawaited(_initializeAds());
   // El push tampoco: el aviso tocado espera en PushService a la pantalla
   // principal. No pide permiso.
   unawaited(PushService.instance.start());
@@ -51,6 +48,13 @@ void main() async {
   wireGlobalApiErrors();
   _showPurchaseUpdates();
   runApp(const MyApp());
+
+  // AdMob no bloquea el arranque: primero el consentimiento (el aviso de la UE,
+  // si toca) y después el SDK; el banner y el intersticial lo esperan. Tras el
+  // primer frame, para que el aviso nativo tenga la actividad lista.
+  WidgetsBinding.instance.addPostFrameCallback(
+    (_) => unawaited(ConsentimientoAnuncios.instance.reunir()),
+  );
 }
 
 /// El resultado de una compra se avisa en cualquier pantalla: puede llegar
@@ -92,14 +96,6 @@ Future<void> _initializeFirebase() async {
     );
   } catch (e) {
     debugPrint('Firebase no se inicializó (${e.runtimeType}).');
-  }
-}
-
-Future<void> _initializeAds() async {
-  try {
-    await MobileAds.instance.initialize();
-  } catch (e) {
-    debugPrint('MobileAds init falló: $e');
   }
 }
 
