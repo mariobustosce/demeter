@@ -4,13 +4,11 @@
 >
 > **Servidor ya hecho y desplegado.** Todo lo que usa este prompt está implementado, probado y en producción en `celestialWindows` (commit `bbbc7a3`, desplegado el 30-12-2026). El plan completo es `docs/plan-bienvenida.md` y el contrato, la sección «Recorrido de bienvenida» de `docs/api-app-movil.md` del servidor, ya copiado en `demeter/docs/api-app-movil.md`. Si este prompt y el contrato discrepan, **manda el contrato**.
 >
-> **Para probar.** En producción el recorrido está **apagado** (`BIENVENIDA_ACTIVA=false`): con la app apuntando ahí, `GET /api/bienvenida` siempre dice `activa: false`. Para desarrollar, usa el servidor local:
+> **Para probar.** En producción el recorrido está **encendido** desde el 30-12-2026 para todas las cuentas reales, pero cada cuenta lo recorre una sola vez. Para desarrollar, usa el servidor local:
 >
 > 1. En `celestialWindows`, `php artisan migrate` y `BIENVENIDA_ACTIVA=true` en el `.env` local.
 > 2. Compila la app con `flutter run --dart-define=API_BASE=http://<IP del PC>/api`.
-> 3. Usa una cuenta **nueva y sin favoritos**: solo esas empiezan el recorrido.
->
-> Encenderlo en producción lo decide el usuario, no esta tarea.
+> 3. Usa una cuenta **nueva**: sin favoritos empieza en `lugar`; con favoritos, en `avisos`.
 >
 > **Antes de empezar,** mira `git status` en `demeter`: hay trabajo de otras sesiones sin commit (compartir el firmamento, consentimiento de anuncios, `MainActivity.kt`). No lo mezcles en los commits del recorrido ni lo descartes.
 
@@ -80,7 +78,7 @@ La app hoy, en lo que toca este prompt:
 
 ## Fase 1 — Servicio y estado
 
-1. **Modelo `Bienvenida`** en `lib/models/bienvenida.dart`, con `activa`, `paso`, `pasos` (visto, hecho y omitido por paso), `completado`, `omitido`, `regalos` (estudio, lectura y consulta), `diasEstudio`, `favoritoId`, `estudioId` y `firmamentoId`. Más el modelo `PrimerosPasos` (`visible`, `hechos`, `total` y `pasos`: clave, hecho, url, accion y verificar).
+1. **Modelo `Bienvenida`** en `lib/models/bienvenida.dart`, con `activa`, `paso`, `pasos` (visto, hecho y omitido por paso), `completado`, `omitido`, `regalos` (estudio, lectura y consulta), `regaloFavorito` (id, titulo y extiende), `diasEstudio`, `favoritoId`, `estudioId` y `firmamentoId`. Más el modelo `PrimerosPasos` (`visible`, `hechos`, `total` y `pasos`: clave, hecho, url, accion y verificar).
 2. **`BienvenidaService`** en `lib/services/bienvenida_service.dart`:
    - `estado({bool gancho = false})` → `GET /api/bienvenida` (con `?origen=gancho` si viene del gancho);
    - `marcar(paso, accion)`, `omitir()`, `activarAvisos(secciones)` y `abrirRegalo(favoritoId)`;
@@ -113,7 +111,7 @@ Todo como **hoja inferior** sobre el mapa (`UserMapTab`), con el estilo de `expl
    - Sin ninguna elegida, el botón dice «Saltar» y manda `[]`.
 4. **Paso `regalo`:**
    - Lista de lo que recibe: «Un Estudio del cielo de {dias_estudio} días…» y «El firmamento de este momento…».
-   - Con `regalos.estudio == disponible`: «🎁 Abrir mi regalo» → `POST /api/bienvenida/regalo` con el `favorito_id` del primer favorito. El `201` trae `estudio` y `firmamento`. Muestra «¡Listo! Ya es tuyo», con «Ver mi estudio», «Ver mi firmamento» y «Dar un paseo (1 min)».
+   - Con `regalos.estudio == disponible`: «🎁 Abrir mi regalo» → `POST /api/bienvenida/regalo` con `regalo_favorito.id`. Si `regalo_favorito.extiende` es `true` (todos sus favoritos ya tenían estudio), usa los textos «Regalo (extiende)». El `201` trae `estudio` y `firmamento`. Muestra «¡Listo! Ya es tuyo», con «Ver mi estudio», «Ver mi firmamento» y «Dar un paseo (1 min)».
    - Con `verificar`: el texto de verificación y un «Saltar» que marca el paso omitido.
    - Tras abrirlo, refresca el saldo y Observatorio.
 5. **Tests:**
@@ -175,7 +173,7 @@ Con `paso: paseo`, la hoja del mapa invita: 🧭 «¿Damos un paseo?», con «Em
    |---|---|
    | `lugar` | pestaña DEMETER (hoja del paso lugar) |
    | `avisos` | `alerts_screen.dart`, preferencias |
-   | `regalo` | con `accion: regalo`, botón «Abrir» que llama a `abrirRegalo`; con `verificar: true`, «Verificar» (cómo verificar la identidad en la app) |
+   | `regalo` | con `accion: regalo`, botón «Abrir» que llama a `abrirRegalo(regaloFavorito.id)`; con `verificar: true`, «Verificar» (cómo verificar la identidad en la app) |
    | `lectura` | detalle de `firmamento_id` (o Firmamentos si no hay) |
    | `consulta` | CONSULTAS, módulo Demeter |
    | `oraculo` | CONSULTAS, módulo Oráculo |
@@ -217,7 +215,7 @@ Todas las rutas con `auth:sanctum` (Bearer). El detalle está en `docs/api-app-m
 | `POST /api/bienvenida/paso` | `{paso, accion: visto\|hecho\|omitido}` → estado. `lugar` y `regalo` no aceptan `hecho` (422). Throttle 60/min |
 | `POST /api/bienvenida/avisos` | `{secciones: [clima\|catastrofes\|astrologicos]}` → estado. `[]` = omitido. Throttle 10/min |
 | `POST /api/bienvenida/omitir` | Cierra el recorrido → estado |
-| `POST /api/bienvenida/regalo` | `{favorito_id}` → **201** `{success, estudio {id, titulo, expira_at}, firmamento {id, titulo}, bienvenida}`. 403 si el favorito es ajeno, 422 con `message` (ya entregado, falta verificar…) |
+| `POST /api/bienvenida/regalo` | `{favorito_id}` → **201** `{success, estudio {id, titulo, expira_at}, firmamento {id, titulo}, bienvenida}`. 403 si el favorito es ajeno, 422 con `message` (ya entregado, falta verificar…). Si el favorito ya tenía estudio, le suma 90 días |
 | `GET /api/bienvenida/primeros-pasos` | `{success, visible, hechos, total, oculta, completa, pasos: [{clave, hecho, url, accion, verificar}]}` |
 | `POST /api/bienvenida/primeros-pasos/ocultar` | `{success, visible: false}` |
 | `POST /api/user/charts/{id}/notas/ia` | Sin cambios de ruta; trae `gratis: true` si usó el regalo |
@@ -233,6 +231,7 @@ completado, omitido,
 regalos {estudio: disponible|verificar|no_aplica|entregado,
          lectura: disponible|verificar|no_aplica|usado,
          consulta: disponible|verificar|no_aplica|usado},
+regalo_favorito {id, titulo, extiende} | null,
 dias_estudio, favorito_id, estudio_id, firmamento_id
 ```
 
@@ -246,6 +245,7 @@ dias_estudio, favorito_id, estudio_id, firmamento_id
 | Avisos | **¿De qué quieres enterarte?** Elige qué avisos quieres recibir sobre :lugar. Puedes cambiarlo cuando quieras en Alertas. · «Activar avisos» |
 | Regalo | **Tu regalo de bienvenida.** Por guardar tu lugar te regalamos: · Un Estudio del cielo de :dias días: cuatro fotos al día del clima y los astros de tu lugar. · El firmamento de este momento, con su primera lectura con IA gratis. · «🎁 Abrir mi regalo» · Verificar: «Para recibirlo, entra con Google o TikTok, o verifica tu correo.» |
 | Regalo listo | **¡Listo! Ya es tuyo.** Tu estudio empieza a capturar en el próximo turno (07:00, 13:00, 19:00 o 01:00, hora de tu lugar). · «Ver mi estudio» · «Ver mi firmamento» · «Dar un paseo (1 min)» |
+| Regalo (extiende) | En vez del estudio nuevo: «Tu Estudio del cielo de :lugar suma :dias días más de capturas, sin costo.» · En «¡Listo!»: «Tu estudio sigue capturando, ahora con :dias días más.» |
 | Paseo | **¿Damos un paseo?** En un minuto te mostramos dónde quedó tu regalo y cómo te aconsejan Demeter y sus IAs. · «Empezar el paseo» · «Saltar el paseo» · «Paseo · :n de :total» · «Siguiente →» · «Ir a consultar →» |
 | Parada Cielos | **Cielos: todos tus lugares.** Aquí ves de un vistazo el clima y el cielo de cada lugar guardado. Cada tarjeta lleva a su Estudio del cielo. |
 | Parada Estudio | **Tu Estudio del cielo.** Cuatro capturas al día del clima y los astros de tu lugar. Con los días verás gráficos, récords y cómo se compara con lo normal. |

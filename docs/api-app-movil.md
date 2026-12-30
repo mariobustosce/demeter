@@ -808,7 +808,7 @@ responde `404`.
 
 ## Recorrido de bienvenida
 
-El primer recorrido de una cuenta nueva (plan en `docs/plan-bienvenida.md`). El estado vive en
+El recorrido de bienvenida de cada cuenta (plan en `docs/plan-bienvenida.md`). El estado vive en
 el servidor, así que la web y la app comparten el avance. Mismo controlador que la web.
 
 Pasos, en orden: `lugar` (guardar el primer favorito), `avisos` (activarlos con
@@ -818,8 +818,9 @@ Pasos, en orden: `lugar` (guardar el primer favorito), `avisos` (activarlos con
 ### Estado
 
 `GET /api/bienvenida`: llamarlo al abrir el mapa. Si la cuenta es elegible (recorrido
-encendido, sin favoritos, no es cuenta de prueba y se creó desde la fecha configurada),
-empieza el recorrido. Si la cuenta llegó desde el gancho del mapa de invitado, la primera
+encendido, no es cuenta de prueba y se creó desde la fecha configurada, si la hay),
+empieza el recorrido. Una cuenta que ya tenía favoritos empieza con `lugar` hecho, y si ya
+tenía alertas, también `avisos`. Si la cuenta llegó desde el gancho del mapa de invitado, la primera
 llamada tras entrar va con `?origen=gancho`, que cuenta para el embudo; solo se guarda al
 empezar y cualquier otro valor se ignora.
 
@@ -836,6 +837,7 @@ empezar y cualquier otro valor se ignora.
     "completado": false,
     "omitido": false,
     "regalos": { "estudio": "disponible", "lectura": "no_aplica", "consulta": "disponible" },
+    "regalo_favorito": { "id": 12, "titulo": "Castro", "extiende": false },
     "dias_estudio": 90,
     "favorito_id": null,
     "estudio_id": null,
@@ -850,6 +852,9 @@ empezar y cualquier otro valor se ignora.
   omitido o terminado).
 - Cada regalo vale `disponible`, `verificar` (falta entrar con Google o TikTok, o
   verificar el correo), `no_aplica`, `entregado` (estudio) o `usado` (lectura y consulta).
+- `regalo_favorito`: el favorito al que va el regalo (`null` si el regalo no está
+  `disponible` ni `verificar`, o si no hay favoritos). Es el primero sin estudio; si todos
+  tienen, el primero, y `extiende: true` indica que el regalo suma días a su estudio.
 - La lectura pasa a `disponible` cuando existe el firmamento regalado.
 - Los regalos siguen disponibles aunque se omita el recorrido.
 
@@ -879,8 +884,9 @@ lleva el aviso de GDACS y no se puede quitar.
 
 ### Regalo
 
-`POST /api/bienvenida/regalo` con `{"favorito_id": 12}`. Entrega el Estudio del cielo de ese
-favorito por 90 días sin cobrar, y el firmamento de ese momento con la hora local del punto
+`POST /api/bienvenida/regalo` con `{"favorito_id": 12}` (usar `regalo_favorito.id`). Entrega el
+Estudio del cielo de ese favorito por 90 días sin cobrar (si ya tenía estudio, le suma 90 días
+al vencimiento, o desde hoy si estaba en pausa), y el firmamento de ese momento con la hora local del punto
 (privado, como todos). Una vez por cuenta: borrar el favorito y crear otro no lo repite.
 
 ```json
@@ -897,7 +903,7 @@ Errores:
 - `201` si se entregó.
 - `403` si el favorito es de otra cuenta.
 - `422` con `message` si el regalo ya se entregó, falta verificar la identidad, la cuenta no
-  empezó el recorrido o ese favorito ya tenía estudio.
+  empezó el recorrido.
 
 ### Lo gratis
 
