@@ -124,7 +124,7 @@ Todo como **hoja inferior** sobre el mapa (`UserMapTab`), con el estilo de `expl
 Con `paso: paseo`, la hoja del mapa invita: 🧭 «¿Damos un paseo?», con «Empezar el paseo» y «Saltar el paseo» (que marca `omitido`).
 
 1. **Paradas**, en orden (salta las que no existan):
-   1. **Cielos:** Observatorio en la cara Cielos, resaltando la tarjeta del favorito.
+   1. **Cielos:** Observatorio en la cara Cielos, resaltando la tarjeta del **favorito regalado** (`favorito_id` del estado, no el primero de la lista: en una cuenta antigua pueden ser distintos), con la línea «🎁 Tu regalo está en la tarjeta de :lugar, la que late en dorado.».
    2. **Estudio:** el detalle de `estudio_id`, resaltando la cabecera.
    3. **Firmamento:** el detalle de `firmamento_id`, resaltando el botón de la nota IA.
 2. **Resaltado:** un `Overlay` con un velo y un hueco de bordes redondeados alrededor del widget (por `GlobalKey`), con un borde ámbar que late suave. Respeta «reducir movimiento» (`MediaQuery.disableAnimations`): sin latido.
