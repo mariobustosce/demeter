@@ -10,7 +10,8 @@ API en `https://windowsdemeter.com/api`. Las páginas del WebView cuelgan de
 
 | Ruta | Auth | Para qué |
 |---|---|---|
-| `POST /api/register` · `POST /api/login` · `POST /api/login/2fa` · `POST /api/login/google` | — | [Sesión](#sesión) |
+| `POST /api/register` · `POST /api/login` · `POST /api/login/2fa` · `POST /api/login/google` · `POST /api/login/tiktok` | — | [Sesión](#sesión) |
+| `GET /auth/tiktok/app?challenge=…` → `windowsdemeter://auth/tiktok` | — | [Entrar con TikTok](#entrar-con-tiktok) |
 | `GET /api/me` · `POST /api/logout` | Bearer | [Sesión](#sesión) |
 | `GET /app/mapa/{modo}` | — | [Mapa del invitado](#mapa-en-webview) |
 | `POST /api/app/vista` → `/app/mapa/t/{token}/{modo}[/f/{id}]` | Bearer | [Mapa del usuario](#token-de-vista) |
@@ -24,6 +25,7 @@ API en `https://windowsdemeter.com/api`. Las páginas del WebView cuelgan de
 | `/api/user/profile…` · `/api/user/referral` | Bearer | [Perfil y cuenta](#perfil-y-cuenta) |
 | `/api/user/charts…` · `PATCH /api/user/charts/{id}/zona` · `GET /api/user/zona` · `/api/user/history…` | Bearer | [Cartas e historial](#cartas-astrales-e-historial) |
 | `GET /api/observatorio` · `/api/favoritos/{id}/estudio` · `/api/estudios/{id}…` | Bearer | [Observatorio](#observatorio-y-estudios-del-cielo) |
+| `GET /api/bienvenida` · `POST /api/bienvenida/paso` · `/avisos` · `/omitir` · `/regalo` · `GET /api/bienvenida/primeros-pasos` · `POST …/primeros-pasos/ocultar` | Bearer | [Recorrido de bienvenida](#recorrido-de-bienvenida) |
 | `POST /api/oraculo/consultar` · `POST /api/oraculo/compatibilidad` | Bearer | [Oráculo](#oráculo) (Demeter, Oráculo y Perséfone) |
 | `GET /api/consultas/catalogo` · `GET /api/consultas/contexto` | Bearer | [Consultas](#consultas) |
 
@@ -55,7 +57,7 @@ la versión publicada, pero la app nueva no las usa.
   Solo salen sin ellas el 404 de una ruta que no existe y el 503 de
   mantenimiento. La app no debe cachear respuestas con token.
 - **Tres formas de respuesta.** Las de sesión (`login`, `login/2fa`,
-  `login/google`, `register`, `me`) y la de `app/vista` devuelven el objeto sin
+  `login/google`, `login/tiktok`, `register`, `me`) y la de `app/vista` devuelven el objeto sin
   envoltorio. Las rutas antiguas usan `{status: "success", data}`. Las nuevas
   usan `{success: true, …}`. Se documentan tal como son; no hay que unificarlas
   en la app.
@@ -81,7 +83,8 @@ la versión publicada, pero la app nueva no las usa.
 |---|---|
 | Toda la API | 60/min por usuario (o por IP sin sesión) |
 | `POST /api/login` | 5/min por correo e IP, y 20/min por IP |
-| `POST /api/login/google` | 5/min por IP (no lleva correo), y el tope de 20/min por IP compartido con `/login` |
+| `POST /api/login/google` · `POST /api/login/tiktok` | 5/min por IP (no llevan correo; un solo contador para las dos), y el tope de 20/min por IP compartido con `/login` |
+| `GET /auth/tiktok/app` (web) | 10/min por IP |
 | `POST /api/login/2fa` | 5/min por desafío y 10/min por IP |
 | `POST /api/register` | 5/min por IP |
 | `/api/astronomy/map-svg-mobile`, `map-api-mobile`, `sky-data` | 20/min y 1.500/día por IP |
@@ -106,12 +109,13 @@ Respuesta de un login correcto (`Sesión`):
 | `POST /api/login` | `{email, password, device_name}` | `Sesión`, o `{two_factor: true, desafio}` si la cuenta tiene 2FA. **401** `{message}` si las credenciales no valen (mismo mensaje exista o no el correo) |
 | `POST /api/login/2fa` | `{desafio, code \| recovery_code, device_name}` | `Sesión`. **422** `{message}` si el código no vale o el desafío venció (dura 5 minutos): volver al login |
 | `POST /api/login/google` | `{id_token, device_name}` | `Sesión`. `id_token` es el **ID token de Firebase** (`user.getIdToken()`), no el access token de Google. **401** `{message}` si no vale o el correo de Google no está verificado. Nunca pide 2FA ni acepta `referral_code` |
+| `POST /api/login/tiktok` | `{code, code_verifier, device_name}` | `Sesión`. `code` sale del deep link (ver [Entrar con TikTok](#entrar-con-tiktok)). **401** `{message}` si el código no existe, venció, ya se usó o el verifier no calza (el mismo mensaje en los cuatro casos). Nunca pide 2FA ni acepta `referral_code` |
 | `POST /api/register` | `{name, email, password, password_confirmation, device_name, referral_code?}` | **201** `Sesión` + `message`. Contraseña de 10 caracteres o más, con letras, que no aparezca en filtraciones conocidas |
 | `GET /api/me` | — | El `user` de `Sesión`, sin envolver |
 | `POST /api/logout` | — | `{message}`. Borra ese token, sus vistas del mapa y los teléfonos registrados con él |
 
 - **Regalo de bienvenida (500 ✨):** llega cuando la identidad está verificada:
-  al entrar con Google o con TikTok (web), o al verificar el correo. Mientras
+  al entrar con Google o con TikTok (web o app), o al verificar el correo. Mientras
   tanto, `regalo_pendiente` es `true`. **En producción no se envían correos**:
   quien se registra con contraseña se queda en 0 ✨ hasta entrar con Google. La
   app debe empujar el botón de Google. La API no tiene ruta para pedir la
@@ -122,6 +126,39 @@ Respuesta de un login correcto (`Sesión`):
   Google no puede usarlo.
 - Si Google se vincula a una cuenta con contraseña cuyo correo no estaba
   verificado, el servidor quita esa contraseña y cierra sus otras sesiones.
+
+### Entrar con TikTok
+
+Sin SDK de TikTok: la app usa el login web en el navegador del sistema (Custom
+Tab / `ASWebAuthenticationSession`) y vuelve por un deep link, con PKCE
+(RFC 7636). La cuenta es la del `open_id`: quien entró con TikTok en la web cae
+en la misma.
+
+1. La app genera un `code_verifier` (43 a 128 caracteres base64url) y
+   `challenge = base64url(sha256(verifier))`, sin `=`.
+2. Abre `GET https://windowsdemeter.com/auth/tiktok/app?challenge=<challenge>`
+   (43 caracteres base64url) y espera el esquema `windowsdemeter`.
+3. El servidor guarda `state` y `challenge` en la sesión del navegador y manda a
+   TikTok con `disable_auto_auth=1` (siempre muestra la autorización; la web no
+   lo lleva). El callback no inicia sesión en el navegador (si había otra cuenta
+   web abierta, sigue igual).
+4. Vuelve a `windowsdemeter://auth/tiktok?code=<código>`. El código es de un solo
+   uso y dura 2 minutos.
+5. La app canjea con `POST /api/login/tiktok`.
+
+Si algo falla, vuelve a `windowsdemeter://auth/tiktok?error=<clave>&message=<texto>`.
+`message` ya viene traducido y nunca trae el detalle de TikTok:
+
+| `error` | Cuándo |
+|---|---|
+| `solicitud_invalida` | El `challenge` no tiene el formato |
+| `no_disponible` | TikTok no está configurado en el servidor |
+| `sesion_expirada` | El `state` no calza o se perdió la sesión del navegador |
+| `cancelado` | El usuario no autorizó en TikTok |
+| `verificacion_fallida` | TikTok rechazó el code o no respondió |
+
+Las cuentas de TikTok tienen `email` de relleno `tiktok_…@tiktok.invalid`
+(TikTok no entrega el correo): la app no debe mostrarlo.
 
 ## Mapa en WebView
 
@@ -339,6 +376,9 @@ la sesión web da 401. Límite 10/min.
   privada, a partir de `data`.
 - `aviso_id` es el `id` de `GET /api/avisos`: al tocar la notificación, abrir
   ese aviso y marcarlo con `POST /api/avisos/{aviso_id}/leido`.
+- Si el aviso es de un favorito y el texto no lo nombra (clima y desastres),
+  `titulo` lo lleva al final: «Lluvia fuerte mañana en ★ Casa». En
+  `GET /api/avisos` el título va sin él, porque el lugar viene en `lugar`.
 - `tipo`: `lluvia`, `helada`, `ciclon`, `sismo`, `inundacion`, `volcan`,
   `incendio`, `luna`, `eclipse_lunar`, `eclipse_solar`, `retrogrado`,
   `ingreso`, y `prueba` para el aviso de prueba
@@ -575,7 +615,8 @@ Rutas anteriores a la app nueva: responden `{status: "success", …}` con `data`
   `null`.
 - `Firmamento` (la lectura que muestra la web; usar esto y no
   `chart_data_json`, que es interno y puede cambiar de forma):
-  - `motor`: versión del cálculo (hoy 2).
+  - `motor`: versión del cálculo (hoy 3: suma el análisis tradicional de
+    `natal`; las cartas de un motor anterior se recalculan al pedirlas).
   - `zona`: `{timezone, desfase, rotulo, horario_verano, revisar, sugerida:
     {timezone, desfase, rotulo} | null}`.
   - `sistema_casas` (`"Placidus"`, `"Porphyry"` o `"signo entero"` en latitudes
@@ -611,6 +652,32 @@ Rutas anteriores a la app nueva: responden `{status: "success", …}` con `data`
     west, total}, prenatal: {lunation, eclipse_solar, eclipse_lunar}}`.
     Cada prenatal es `{type, jde, timestamp (UTC), longitude, sign, house,
     label?}` o `null`.
+  - `natal`, desde el motor 3, además (lectura tradicional; claves y números,
+    los textos los pone la app):
+    - `sect` suma `{benefic, malefic, malefic_contrary, benefic_contrary,
+      in_sect: {sun..saturn: bool}}`. Mercurio es diurno si sale antes que
+      el Sol.
+    - `essential: {sun..saturn: {dignities: [domicile | exaltation |
+      triplicity | term | face | detriment | fall | peregrine], score,
+      peregrine, participating, rulers: {domicile, exaltation | null,
+      triplicity, term, face}}}`. `score` es el puntaje de Lilly (+5, +4, +3,
+      +2, +1, −5, −4 y −5 peregrino). Triplicidad de Doroteo según la secta;
+      términos egipcios; faces caldeas.
+    - `solar_phase: {moon..saturn: {state: cazimi | combust | beams,
+      distance}}`: solo los que están a 15° del Sol o menos (cazimi ≤ 17′,
+      combusto ≤ 8°30′).
+    - `dispositors: {by: {cuerpo: regente tradicional de su signo} (10
+      planetas), final: clave | null, roots: [clave] (planetas en su
+      domicilio), cycles: [[clave, …]] (recepciones que cierran la cadena)}`.
+      `final` solo existe si hay una raíz y ningún ciclo.
+    - `receptions: [{a, b, type: domicile | exaltation | mixed}]`: mutuas
+      entre los siete.
+    - `lots: {fortune, spirit: {longitude, sign, house}}`: Fortuna de día AC
+      + Luna − Sol, de noche al revés; el Espíritu, la fórmula opuesta.
+    - `parallels: [{a, b, type: parallel | contraparallel, orb}]` entre los
+      10 planetas y Quirón, orbe 1°, del más cerrado al más abierto.
+    - `intercepted: {signs: {índice de signo: casa que lo contiene},
+      duplicated: [índice de signo]}`.
   - `orbes` y `clases_orbe`: la tabla de orbes por aspecto y clase de cuerpo,
     para la sección «Cómo se calculó».
 - `NotaFirmamento`: `{id, contenido, es_ia, created_at}`. La lista va de la más
@@ -738,6 +805,142 @@ responde `404`.
     del más alto al más bajo) y los que salen al menos media hora antes del
     alba (`sale`). `rumbo` en 8 puntos (N, NE, E, SE, S, SO, O, NO).
 - La exportación JSON trae además `dias`: el registro diario completo.
+
+## Recorrido de bienvenida
+
+El primer recorrido de una cuenta nueva (plan en `docs/plan-bienvenida.md`). El estado vive en
+el servidor, así que la web y la app comparten el avance. Mismo controlador que la web.
+
+Pasos, en orden: `lugar` (guardar el primer favorito), `avisos` (activarlos con
+`POST /api/bienvenida/avisos` y pedir permiso de push), `regalo` (estudio y firmamento),
+`paseo` (recorrido por la app) y `consulta` (la consulta guiada).
+
+### Estado
+
+`GET /api/bienvenida`: llamarlo al abrir el mapa. Si la cuenta es elegible (recorrido
+encendido, sin favoritos, no es cuenta de prueba y se creó desde la fecha configurada),
+empieza el recorrido. Si la cuenta llegó desde el gancho del mapa de invitado, la primera
+llamada tras entrar va con `?origen=gancho`, que cuenta para el embudo; solo se guarda al
+empezar y cualquier otro valor se ignora.
+
+```json
+{
+  "success": true,
+  "bienvenida": {
+    "activa": true,
+    "paso": "avisos",
+    "pasos": {
+      "lugar": { "visto": null, "hecho": "2026-12-28T15:30:00+00:00", "omitido": null },
+      "avisos": { "visto": "2026-12-28T15:31:00+00:00", "hecho": null, "omitido": null }
+    },
+    "completado": false,
+    "omitido": false,
+    "regalos": { "estudio": "disponible", "lectura": "no_aplica", "consulta": "disponible" },
+    "dias_estudio": 90,
+    "favorito_id": null,
+    "estudio_id": null,
+    "firmamento_id": null
+  }
+}
+```
+
+(`pasos` trae siempre los cinco; aquí se recortó.)
+
+- `activa: false` y `paso: null`: no hay recorrido que mostrar (apagado, no elegible,
+  omitido o terminado).
+- Cada regalo vale `disponible`, `verificar` (falta entrar con Google o TikTok, o
+  verificar el correo), `no_aplica`, `entregado` (estudio) o `usado` (lectura y consulta).
+- La lectura pasa a `disponible` cuando existe el firmamento regalado.
+- Los regalos siguen disponibles aunque se omita el recorrido.
+
+### Marcar un paso
+
+`POST /api/bienvenida/paso` con `{"paso": "avisos", "accion": "visto|hecho|omitido"}`.
+Devuelve el estado. Guarda solo la primera fecha de cada acción.
+
+- `lugar` y `regalo` no aceptan `hecho`: se completan solos al guardar el favorito y al
+  recibir el regalo (422).
+- `consulta` se completa sola con la consulta gratis, pero acepta `hecho` (por ejemplo,
+  si el usuario pagó una consulta de otro nivel).
+- Con el recorrido cerrado responde 422.
+
+`POST /api/bienvenida/omitir`: cierra el recorrido. Devuelve el estado.
+
+### Avisos
+
+`POST /api/bienvenida/avisos` con `{"secciones": ["clima", "catastrofes", "astrologicos"]}`
+(cualquier subconjunto). Suscribe todas las alertas de esas secciones y marca `avisos` como
+hecho; con `[]` lo marca omitido sin suscribir nada. Devuelve el estado. Los títulos y textos
+de cada sección son los de `GET /api/avisos/preferencias` (`secciones`); el de catástrofes
+lleva el aviso de GDACS y no se puede quitar.
+
+- `422` sin favoritos (con alguna sección elegida), con una sección que no existe o con el
+  recorrido cerrado.
+
+### Regalo
+
+`POST /api/bienvenida/regalo` con `{"favorito_id": 12}`. Entrega el Estudio del cielo de ese
+favorito por 90 días sin cobrar, y el firmamento de ese momento con la hora local del punto
+(privado, como todos). Una vez por cuenta: borrar el favorito y crear otro no lo repite.
+
+```json
+{
+  "success": true,
+  "estudio": { "id": 7, "titulo": "Castro", "expira_at": "2027-03-28T15:30:00+00:00" },
+  "firmamento": { "id": 31, "titulo": "El cielo de Castro · 28 de diciembre de 2026" },
+  "bienvenida": { "…": "el estado" }
+}
+```
+
+Errores:
+
+- `201` si se entregó.
+- `403` si el favorito es de otra cuenta.
+- `422` con `message` si el regalo ya se entregó, falta verificar la identidad, la cuenta no
+  empezó el recorrido o ese favorito ya tenía estudio.
+
+### Lo gratis
+
+No hay rutas nuevas: las de siempre lo aplican solas y responden `"gratis": true`.
+
+- **Primera lectura IA del firmamento regalado**: `POST /api/user/charts/{firmamento_id}/notas/ia`.
+- **Primera consulta de nivel `basico`** en Demeter u Oráculo, sin firmamento:
+  `POST /api/oraculo/consultar`. Los otros niveles se cobran y no gastan el regalo.
+
+Si la IA falla, el regalo vuelve a quedar disponible.
+
+### Primeros pasos
+
+`GET /api/bienvenida/primeros-pasos`: la lista que la web muestra en el panel. Cada paso se
+comprueba con datos, así que la app no los marca: basta volver a pedirla.
+
+```json
+{
+  "success": true,
+  "visible": true,
+  "hechos": 3,
+  "total": 9,
+  "oculta": false,
+  "completa": false,
+  "pasos": [
+    { "clave": "lugar", "hecho": true, "url": "https://…/dashboard", "accion": null, "verificar": false },
+    { "clave": "regalo", "hecho": false, "url": "https://…/dashboard", "accion": "regalo", "verificar": false }
+  ]
+}
+```
+
+- Claves, en orden: `lugar`, `avisos`, `regalo`, `lectura` (una lectura IA de un
+  firmamento), `consulta`, `oraculo` (una consulta con `modulo: oraculo`), `paisaje` (un
+  favorito con paisaje elegido), `fondo` (un fondo Lively que ya se usó) y `amigo` (alguien
+  se registró con su código).
+- `visible` es `false` si la cuenta no empezó el recorrido, lo omitió, ocultó la lista o la
+  completó. Ahí la app no la muestra.
+- `accion: "regalo"`: el regalo se abre desde la lista con `POST /api/bienvenida/regalo`.
+  `verificar: true`: antes hay que verificar la identidad.
+- `url` es la página web equivalente. La app debería abrir su pantalla nativa según la
+  `clave`.
+
+`POST /api/bienvenida/primeros-pasos/ocultar` la oculta para siempre (web y app).
 
 ## Oráculo
 
