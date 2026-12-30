@@ -78,7 +78,7 @@ La app hoy, en lo que toca este prompt:
 
 ## Fase 1 — Servicio y estado
 
-1. **Modelo `Bienvenida`** en `lib/models/bienvenida.dart`, con `activa`, `paso`, `pasos` (visto, hecho y omitido por paso), `completado`, `omitido`, `regalos` (estudio, lectura y consulta), `regaloFavorito` (id, titulo y extiende), `diasEstudio`, `favoritoId`, `estudioId` y `firmamentoId`. Más el modelo `PrimerosPasos` (`visible`, `hechos`, `total` y `pasos`: clave, hecho, url, accion y verificar).
+1. **Modelo `Bienvenida`** en `lib/models/bienvenida.dart`, con `activa`, `paso`, `pasos` (visto, hecho y omitido por paso), `completado`, `omitido`, `regalos` (estudio, lectura y consulta), `regaloFavorito` (id, titulo y extiende), `diasEstudio`, `favoritoId`, `estudioId` y `firmamentoId`. Más el modelo `PrimerosPasos` (`visible`, `hechos`, `total` y `pasos`: clave, hecho, url, accion, verificar y opcional).
 2. **`BienvenidaService`** en `lib/services/bienvenida_service.dart`:
    - `estado({bool gancho = false})` → `GET /api/bienvenida` (con `?origen=gancho` si viene del gancho);
    - `marcar(paso, accion)`, `omitir()`, `activarAvisos(secciones)` y `abrirRegalo(favoritoId)`;
@@ -161,11 +161,12 @@ Con `paso: paseo`, la hoja del mapa invita: 🧭 «¿Damos un paseo?», con «Em
 
 ## Fase 5 — Primeros pasos
 
-1. **Pastilla** «🌱 3/9» en la barra de arriba de `HomeScreenV2`, junto al saldo (con el estilo de `saldo_polvo.dart`). Solo si `GET /api/bienvenida/primeros-pasos` responde `visible: true`.
+1. **Pastilla** «🌱 3/8» en la barra de arriba de `HomeScreenV2`, junto al saldo (con el estilo de `saldo_polvo.dart`). Solo si `GET /api/bienvenida/primeros-pasos` responde `visible: true`.
 2. Al tocarla, una **hoja** con:
-   - «Primeros pasos · 3 de 9» y «Te quedan n pasos para conocer Demeter.»;
-   - las barras de progreso;
-   - la lista de los 9 pasos, en el orden del servidor;
+   - «Primeros pasos · 3 de 8» y «Te quedan n pasos para conocer Demeter.»;
+   - las barras de progreso (solo los pasos con `opcional: false`);
+   - la lista de los 8 pasos, en el orden del servidor;
+   - debajo, aparte y sin número, los pasos con `opcional: true` (hoy solo `amigo`): borde ámbar punteado, la etiqueta «EXTRA · OPCIONAL» y el botón «Invitar», que sigue aunque esté hecho (cada amigo suma). No cuentan para completar la lista;
    - al pie, «Ocultar la lista» (`POST …/ocultar`, la quita en web y app) y «Cerrar».
 3. **Cada paso**, con ✓ si está hecho o con su número y un botón «Ir». Lleva a la **pantalla nativa** según la `clave`; `url` es solo de referencia web:
 
@@ -181,7 +182,7 @@ Con `paso: paseo`, la hoja del mapa invita: 🧭 «¿Damos un paseo?», con «Em
    | `fondo` | `wallpaper_sheet.dart` del primer favorito |
    | `amigo` | `profile_screen.dart`, con el código de referido y el botón compartir |
 
-4. Se pide al abrir la app y al volver de cualquiera de esas pantallas. Cuando llegue a 9/9 o `visible: false`, la pastilla desaparece.
+4. Se pide al abrir la app y al volver de cualquiera de esas pantallas. Cuando llegue a 8/8 o `visible: false`, la pastilla desaparece.
 5. **Tests:**
    - con `visible: false` no hay pastilla;
    - «Ocultar la lista» la quita;
@@ -216,7 +217,7 @@ Todas las rutas con `auth:sanctum` (Bearer). El detalle está en `docs/api-app-m
 | `POST /api/bienvenida/avisos` | `{secciones: [clima\|catastrofes\|astrologicos]}` → estado. `[]` = omitido. Throttle 10/min |
 | `POST /api/bienvenida/omitir` | Cierra el recorrido → estado |
 | `POST /api/bienvenida/regalo` | `{favorito_id}` → **201** `{success, estudio {id, titulo, expira_at}, firmamento {id, titulo}, bienvenida}`. 403 si el favorito es ajeno, 422 con `message` (ya entregado, falta verificar…). Si el favorito ya tenía estudio, le suma 90 días |
-| `GET /api/bienvenida/primeros-pasos` | `{success, visible, hechos, total, oculta, completa, pasos: [{clave, hecho, url, accion, verificar}]}` |
+| `GET /api/bienvenida/primeros-pasos` | `{success, visible, hechos, total, oculta, completa, pasos: [{clave, hecho, url, accion, verificar, opcional}]}` (`total` sin los opcionales) |
 | `POST /api/bienvenida/primeros-pasos/ocultar` | `{success, visible: false}` |
 | `POST /api/user/charts/{id}/notas/ia` | Sin cambios de ruta; trae `gratis: true` si usó el regalo |
 | `POST /api/oraculo/consultar` | Sin cambios de ruta; trae `gratis: true` si usó el regalo |
@@ -254,7 +255,7 @@ dias_estudio, favorito_id, estudio_id, firmamento_id
 | Consulta guiada | **Esto es lo que Demeter sabe de :lugar.** Demeter y sus IAs cruzan estos datos con tu pregunta para aconsejarte qué sembrar, cosechar o cuidar. El Oráculo suma el cielo astrológico y, si quieres, tu firmamento. · «🎁 Tu primera consulta básica es gratis.» · «Preguntar «:pregunta»» · «Ahora no» · «Saltar» · Costo: «Gratis 🎁» |
 | Fin | **¡Recorrido completo! 🎉** Ya sabes guardar lugares, recibir avisos y consultar a Demeter. Sigue explorando cuando quieras. · «Ver el Observatorio» · «Volver al mapa» |
 | Nota IA gratis | «🔮 Tu primera lectura IA · Gratis 🎁» |
-| Primeros pasos | «Primeros pasos» · «:hechos de :total» · «Te quedan :n pasos para conocer Demeter.» (1: «Te queda 1 paso…») · «Ir» · «Abrir» · «Verificar» · «Hecho» · «Ocultar la lista» · «Cerrar» |
-| Los 9 pasos | Guarda tu lugar · Activa tus avisos · Abre tu regalo · Lee tu firmamento · Consulta a Demeter · Pregúntale al Oráculo · Prueba un paisaje · Pon tu cielo de fondo · Invita a un amigo (con sus textos cortos en `primeros.pasos` del archivo de la web) |
+| Primeros pasos | «Primeros pasos» · «:hechos de :total» · «Te quedan :n pasos para conocer Demeter.» (1: «Te queda 1 paso…») · «Ir» · «Abrir» · «Verificar» · «Hecho» · «Ocultar la lista» · «Cerrar» · «Extra · opcional» · «Invitar» |
+| Los pasos | Guarda tu lugar · Activa tus avisos · Abre tu regalo · Lee tu firmamento · Consulta a Demeter · Pregúntale al Oráculo · Prueba un paisaje · Pon tu cielo de fondo · y el extra Invita a un amigo: «Gana :premio ✨ por cada amigo que se sume con tu código.» (con sus textos cortos en `primeros.pasos` del archivo de la web) |
 
 Para el inglés, el mismo archivo en `lang/en/bienvenida.php`.

@@ -925,12 +925,12 @@ comprueba con datos, así que la app no los marca: basta volver a pedirla.
   "success": true,
   "visible": true,
   "hechos": 3,
-  "total": 9,
+  "total": 8,
   "oculta": false,
   "completa": false,
   "pasos": [
-    { "clave": "lugar", "hecho": true, "url": "https://…/dashboard", "accion": null, "verificar": false },
-    { "clave": "regalo", "hecho": false, "url": "https://…/dashboard", "accion": "regalo", "verificar": false }
+    { "clave": "lugar", "hecho": true, "url": "https://…/dashboard", "accion": null, "verificar": false, "opcional": false },
+    { "clave": "regalo", "hecho": false, "url": "https://…/dashboard", "accion": "regalo", "verificar": false, "opcional": false }
   ]
 }
 ```
@@ -939,6 +939,8 @@ comprueba con datos, así que la app no los marca: basta volver a pedirla.
   firmamento), `consulta`, `oraculo` (una consulta con `modulo: oraculo`), `paisaje` (un
   favorito con paisaje elegido), `fondo` (un fondo Lively que ya se usó) y `amigo` (alguien
   se registró con su código).
+- `amigo` viene con `opcional: true`: es una sugerencia para ganar polvo, no cuenta en
+  `hechos` ni en `total` (8) y la lista se completa sin él. Se muestra aparte, sin número.
 - `visible` es `false` si la cuenta no empezó el recorrido, lo omitió, ocultó la lista o la
   completó. Ahí la app no la muestra.
 - `accion: "regalo"`: el regalo se abre desde la lista con `POST /api/bienvenida/regalo`.
